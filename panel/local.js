@@ -160,10 +160,11 @@ function pasarACaja (l) {
 async function secRecibir (params) {
   if (!S.sucursal) return pintarSeccion('recibir', cabecera('Recibir mercadería'), el('div', { clase: 'tarjeta' }, vacio('Todavía no hay sucursales conectadas.', 'proveedores')))
   const suc = S.sucursal
-  const [lista, provs, peds] = await Promise.all([leerCatalogo(suc), leerDatos('proveedores').catch(() => ({})), leerDatos('pedidos_compra').catch(() => ({}))])
+  const [lista, provs, peds, borradoresD] = await Promise.all([leerCatalogo(suc), leerDatos('proveedores').catch(() => ({})), leerDatos('pedidos_compra').catch(() => ({})), S.rol === 'duenio' ? leerDatos('recepcion_borradores').catch(() => ({})) : Promise.resolve({})])
   const proveedores = (datosDe(provs, suc) || []).slice().sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'))
+  const borradores = S.rol === 'duenio' ? (datosDe(borradoresD, suc) || []).filter((b) => b.estado === 'pendiente') : []
   const conCostos = puede('verCostos')
-  const L = listaEscaneada('bs.recibir.' + suc, () => ({ lineas: [], proveedorId: '', numero: '', aPagar: false, vence: sumarDias(hoyISO(), 21), pedidoId: '', pedidoNumero: '', resto: false }))
+  const L = listaEscaneada('bs.recibir.' + suc, () => ({ lineas: [], proveedorId: '', numero: '', borradorId: null, aPagar: false, vence: sumarDias(hoyISO(), 21), pedidoId: '', pedidoNumero: '', resto: false }))
   const R = L.datos
 
   // Los pedidos que esperan mercaderia en esta sucursal (los sube la caja).
@@ -174,6 +175,7 @@ async function secRecibir (params) {
     if (R.lineas.length && R.pedidoId !== x.id && !confirm('Se reemplaza lo que ya cargaste por lo del pedido ' + x.numero + '. ¿Seguir?')) return false
     const porId = new Map(lista.map((p) => [p.id, p]))
     R.proveedorId = x.proveedorId
+    R.borradorId = null
     R.pedidoId = x.id
     R.pedidoNumero = x.numero
     R.resto = false
@@ -232,6 +234,30 @@ async function secRecibir (params) {
     const ya = R.lineas.find((x) => x.productoId === p.id)
     if (ya && ya.porCaja) { ya.cajas += 1; derivarCaja(ya); ya.ts = new Date().toISOString(); return ya }
     return sumarALinea(R.lineas, p, (x) => ({ costoUnit: conCostos && x.costo > 0 ? x.costo : null, vence: '', unidadesPorBulto: x.bulto || 1 }))
+  }
+
+  const cargarBorrador = (b) => {
+    if (R.lineas.length && R.borradorId !== b.id && !confirm('Se reemplaza lo que ya cargaste por esta boleta. ¿Seguir?')) return
+    R.lineas = []
+    R.sinReconocer = []
+    R.noEstan = []
+    R.pedidoId = ''
+    R.pedidoNumero = ''
+    R.resto = false
+    R.borradorId = b.id
+    R.proveedorId = b.proveedorId || ''
+    R.numero = (b.documento || {}).numero || ''
+    R.boleta = conCostos ? (b.documento || {}).total || null : null
+    for (const x of b.lineas || []) {
+      const p = x.productoId ? lista.find((y) => y.id === x.productoId) : null
+      if (!p) {
+        R.sinReconocer.push({ codigoLeido: x.codigoLeido, descripcionLeida: x.descripcionLeida, cantidad: x.cantidad, costoUnit: conCostos ? x.costoUnit : null })
+        continue
+      }
+      R.lineas.push({ productoId: p.id, descripcion: p.descripcion, codigo: (p.codigos || [])[0] || '', stock: p.stock || 0, unidadesPorBulto: p.bulto || 1, cantidad: x.cantidad, costoUnit: conCostos ? x.costoUnit : null, vence: '', ts: new Date().toISOString() })
+    }
+    L.guardar()
+    refrescarSeccion()
   }
 
   const pintar = () => {
@@ -449,6 +475,7 @@ async function secRecibir (params) {
     if (!confirm('¿Cargar ' + lineas.length + ' productos en ' + nombreSucursal(suc) + (nombreProv ? ' de ' + nombreProv : '') + (pedidoId ? ' (pedido ' + pedidoNumero + ')' : '') + '?' +
       (dePlata && R.pago === 'apagar' ? '\n\nSe anota ' + plata(importe) + ' en A pagar.' : dePlata && R.pago === 'pagado' ? '\n\nSe anota ' + plata(importe) + ' como pagado al contado.' : ''))) return
     await mandarOrden(suc, 'recepcion', {
+      borradorId: R.borradorId || null,
       pedidoId: pedidoId || null,
       resto: !!(R.pedidoId && R.resto),
       proveedorId: R.proveedorId || null,
@@ -465,6 +492,20 @@ async function secRecibir (params) {
   pintar()
   pintarSeccion('recibir',
     cabecera('Recibir mercadería', nombreSucursal(suc) + ' · entra al stock cuando la caja lo aplica'),
+    borradores.length ? el('div', { clase: 'tarjeta' },
+      el('b', {}, 'Boletas para revisar (' + borradores.length + ')'),
+      el('div', { clase: 'lista' }, borradores.map((b) => {
+        const doc = b.documento || {}
+        const proveedor = (proveedores.find((p) => p.id === b.proveedorId) || {}).nombre || b.proveedorTexto || 'Sin proveedor'
+        return el('div', { clase: 'item', estilo: { flexWrap: 'wrap' } },
+          el('div', { clase: 'cuerpo' }, el('b', {}, proveedor), el('div', { clase: 'sub' }, [doc.numero || 'Sin número', (b.lineas || []).length + ' productos', conCostos && doc.total != null ? plata(doc.total) : null].filter(Boolean).join(' · '))),
+          el('div', { clase: 'fin fila', estilo: { gap: '6px' } },
+            el('button', { clase: 'btn chico primario', onclick: () => cargarBorrador(b) }, 'Cargar'),
+            el('button', { clase: 'btn chico', onclick: async () => {
+              if (!confirm('¿Descartar esta boleta?')) return
+              await mandarOrden(suc, 'recepcion_borrador_quitar', { id: b.id, motivo: 'Descartada desde el celular' }, { texto: 'Descartar boleta', alTerminar: () => refrescarSeccion() })
+            } }, 'Descartar')))
+      }))) : null,
     el('div', { clase: 'tarjeta' },
       el('label', { clase: 'campo' }, 'Proveedor', prov),
       el('label', { clase: 'campo' }, 'Número de remito o factura', numero)),
@@ -479,7 +520,7 @@ async function secRecibir (params) {
     resumen,
     zonaPagar,
     el('div', { clase: 'fila', estilo: { gap: '8px', marginTop: '8px' } },
-      el('button', { clase: 'btn', onclick: () => { if (R.lineas.length && !confirm('¿Borrar todo lo cargado?')) return; L.nueva(); S.listas['bs.recibir.' + suc] = null; refrescarSeccion() } }, 'Empezar de nuevo'),
+      el('button', { clase: 'btn', onclick: () => { if (R.lineas.length && !confirm('¿Borrar todo lo cargado?')) return; R.borradorId = null; L.nueva(); S.listas['bs.recibir.' + suc] = null; refrescarSeccion() } }, 'Empezar de nuevo'),
       el('button', { clase: 'btn primario', estilo: { flex: '1' }, onclick: () => mandar() }, icono('ok'), 'Cargar en la caja')))
 }
 
