@@ -5,7 +5,7 @@
 //   - Guarda las fotos de los productos, asi no se bajan en cada visita.
 // Los productos y los precios los guarda la pagina misma (cache 'tienda-datos').
 
-const APP = 'tienda-app-v2'
+const APP = 'tienda-app-v3'
 const FOTOS = 'tienda-fotos-v1'
 const TOPE_FOTOS = 600
 

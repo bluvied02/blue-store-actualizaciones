@@ -112,7 +112,20 @@ body.en-local .tope { top: 0; }
 .cab-btn svg { width: 22px; height: 22px; flex: none; }
 .cab-btn .txt { display: none; }
 @media (hover: hover) { .cab-btn:hover { background: rgba(255,255,255,.24); } }
-.wa-btn { grid-area: wa; height: 40px; min-width: 40px; border-radius: 50%; padding: 0; }
+.cab-acc { grid-area: wa; display: flex; gap: 6px; align-items: center; }
+.musica-btn { height: 40px; min-width: 40px; border-radius: 50%; padding: 0; }
+.musica-btn svg { width: 20px; height: 20px; }
+.musica-btn .ondas { display: none; gap: 2px; align-items: flex-end; height: 16px; }
+.musica-btn .ondas b { width: 3px; background: currentColor; border-radius: 2px; animation: onda .9s ease-in-out infinite; }
+.musica-btn .ondas b:nth-child(2) { animation-delay: -.3s; } .musica-btn .ondas b:nth-child(3) { animation-delay: -.6s; }
+.musica-btn.sonando { background: var(--acento); color: var(--acento-texto); }
+.musica-btn.sonando svg { display: none; } .musica-btn.sonando .ondas { display: inline-flex; }
+@keyframes onda { 0%, 100% { height: 4px } 50% { height: 16px } }
+.menu-lista .interruptor { margin-left: auto; width: 42px; height: 26px; border-radius: 13px; background: #c9d2e3; position: relative; flex: none; transition: background .15s; }
+.menu-lista .interruptor::after { content: ''; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.25); transition: transform .15s; }
+.menu-lista [aria-checked="true"] .interruptor { background: var(--azul); }
+.menu-lista [aria-checked="true"] .interruptor::after { transform: translateX(16px); }
+.wa-btn { height: 40px; min-width: 40px; border-radius: 50%; padding: 0; }
 .carrito-btn { grid-area: carro; margin-bottom: 10px; }
 .carrito-btn b { position: absolute; top: -5px; right: -5px; min-width: 20px; height: 20px; border-radius: 10px; background: var(--acento); color: var(--acento-texto); font-size: 12px; font-weight: 800; display: grid; place-items: center; padding: 0 5px; box-shadow: 0 0 0 2px var(--cab); }
 .carrito-btn.pum, .pie button.pum { animation: pum .32s; }
@@ -692,7 +705,10 @@ body.en-local #piePagina { display: none; }
       <button type="button" class="limpiar" id="limpiar" aria-label="Borrar la búsqueda" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
       <div class="sugeridas" id="sugeridas" hidden></div>
     </div>
+    <div class="cab-acc">
+    <button type="button" class="cab-btn musica-btn" id="musicaBtn" aria-label="Poner música" aria-pressed="false" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg><i class="ondas" aria-hidden="true"><b></b><b></b><b></b></i></button>
     <a class="cab-btn wa-btn" id="waFlota" hidden target="_blank" rel="noopener" aria-label="Escribinos por WhatsApp"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2a10 10 0 0 0-8.7 14.9L2 22l5.2-1.3A10 10 0 1 0 12 2Zm0 18.2a8.2 8.2 0 0 1-4.2-1.2l-.3-.2-3.1.8.8-3-.2-.3A8.2 8.2 0 1 1 12 20.2Zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8-.2-.1-.4-.1-.6.1l-.8 1c-.1.2-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.2-.4.2-.4.7-1.2.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2 5.2 5.2 0 0 0 1.1 2.7 11.9 11.9 0 0 0 4.6 4c1.7.7 2.3.8 3.2.6a2.7 2.7 0 0 0 1.8-1.3 2.2 2.2 0 0 0 .2-1.3c-.1-.1-.3-.2-.5-.3Z"/></svg><span class="txt">Ayuda</span></a>
+    </div>
     <button type="button" class="cab-btn carrito-btn" id="carritoBtn" aria-label="Ver mi pedido">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4h2l2.4 11.2a2 2 0 0 0 2 1.6h7.7a2 2 0 0 0 2-1.5L21 8H6"/><circle cx="10" cy="20.5" r="1.3"/><circle cx="17" cy="20.5" r="1.3"/></svg>
       <span class="txt" id="carritoTxt">Mi pedido</span>
@@ -883,7 +899,7 @@ body.en-local #piePagina { display: none; }
       reintentar ? el('button', { type: 'button', clase: 'btn azul', onclick: () => { poner($('contenido'), esqueleto()); cargar() } }, 'Reintentar') : null)
     n.setAttribute('role', 'alert')
     poner($('contenido'), n)
-    for (const id of ['pie', 'menuBtn', 'buscador', 'carritoBtn', 'lado', 'piePagina', 'franja', 'sinRed']) $(id).hidden = true
+    for (const id of ['pie', 'menuBtn', 'musicaBtn', 'buscador', 'carritoBtn', 'lado', 'piePagina', 'franja', 'sinRed']) $(id).hidden = true
     document.body.classList.remove('con-pie')
     datos = null
   }
@@ -1037,6 +1053,7 @@ body.en-local #piePagina { display: none; }
     poner($('sucursal'), donde ? ico('pin') : null, donde ? el('span', {}, donde) : null)
     $('buscador').hidden = false
     $('menuBtn').hidden = false
+    $('musicaBtn').hidden = !Sonido.hay
     $('carritoBtn').hidden = false
     const franja = []
     const ab = abiertoAhora(t().horario)
@@ -1064,6 +1081,11 @@ body.en-local #piePagina { display: none; }
     const lista = vista.tipo === 'lista'
     const item = (dib, texto, activa, v, cant) => el('button', { type: 'button', clase: activa ? 'activa' : '', onclick: () => irDesdeHoja(v) },
       dib, el('span', { clase: 'n' }, texto), cant ? el('small', {}, cant) : null)
+    const llave = (dib, texto, esta, cambiar) => {
+      const b = el('button', { type: 'button', role: 'switch', 'aria-checked': esta() ? 'true' : 'false' }, emo(dib), el('span', { clase: 'n' }, texto), el('i', { clase: 'interruptor', 'aria-hidden': 'true' }))
+      b.addEventListener('click', () => b.setAttribute('aria-checked', cambiar() ? 'true' : 'false'))
+      return b
+    }
     abrirHoja('Menú', el('nav', { clase: 'menu-lista', 'aria-label': 'Categorías' },
       item(emo('carrito'), 'Inicio', vista.tipo === 'inicio', { tipo: 'inicio' }),
       enPromo().length ? item(emo('oferta'), 'Ofertas', lista && !!vista.promo, { tipo: 'lista', promo: true, titulo: 'Ofertas' }) : null,
@@ -1072,6 +1094,7 @@ body.en-local #piePagina { display: none; }
       misFavoritos().length ? item(emo('corazon'), 'Tus favoritos', lista && !!vista.favs, { tipo: 'lista', favs: true, titulo: 'Tus favoritos' }) : null,
       el('h3', {}, 'Categorías'),
       categorias().map((k) => item(estiloCat(k).ico, titulo(k), lista && vista.categoria === k, { tipo: 'lista', categoria: k, titulo: titulo(k) }, cuenta[k])),
+      Sonido.hay ? [el('h3', {}, 'Sonido'), llave('estrella', 'Música', Sonido.musica, () => { Sonido.alternarMusica(); return Sonido.musica() }), llave('brillo', 'Sonidos al tocar', Sonido.efectos, Sonido.alternarEfectos)] : null,
       datos.whatsapp ? [el('hr'), el('a', { href: 'https://wa.me/' + datos.whatsapp + '?text=' + encodeURIComponent('Hola! Tengo una consulta sobre la tienda online'), target: '_blank', rel: 'noopener' }, emo('celular'), el('span', { clase: 'n' }, 'Escribinos por WhatsApp'))] : null), { clase: 'menu' })
   }
 
@@ -1188,6 +1211,119 @@ body.en-local #piePagina { display: none; }
     guardar(CLAVE + clave, nueva)
   }
 
+  // ---------- Sonidos y musica (05-12-2026) ----------
+  // Todo se genera en el celular con Web Audio: sin archivos, sin derechos de autor.
+  // Los sonidos (pop al agregar, campanita al mandar el pedido) vienen prendidos y
+  // suenan solo cuando la persona toca algo. La musica arranca APAGADA: se prende
+  // con el boton de la nota. Tranqui de dia; mas de previa el finde a la noche.
+  const Sonido = (() => {
+    const AC = window.AudioContext || window.webkitAudioContext
+    let ctx = null; let salida = null
+    let efectos = (() => { try { return localStorage.getItem('tienda.sonidos') !== 'false' } catch (e) { return true } })()
+    let musica = null // { gan, timer }
+    const listo = () => {
+      if (!AC) return null
+      if (!ctx) {
+        ctx = new AC()
+        salida = ctx.createDynamicsCompressor(); salida.connect(ctx.destination)
+      }
+      if (ctx.state === 'suspended') ctx.resume()
+      return ctx
+    }
+    const nota = (m) => 440 * Math.pow(2, (m - 69) / 12)
+    function tono (dest, f, t, dur, vol, tipo, f2) {
+      const o = ctx.createOscillator(); const g = ctx.createGain()
+      o.type = tipo || 'sine'; o.frequency.setValueAtTime(f, t)
+      if (f2) o.frequency.exponentialRampToValueAtTime(f2, t + dur * 0.6)
+      g.gain.setValueAtTime(0.0001, t)
+      g.gain.exponentialRampToValueAtTime(vol, t + Math.min(0.02, dur / 4))
+      g.gain.exponentialRampToValueAtTime(0.0001, t + dur)
+      o.connect(g); g.connect(dest); o.start(t); o.stop(t + dur + 0.05)
+    }
+    let ruidoBuf = null
+    function ruido (dest, t, dur, vol, pasa) {
+      if (!ruidoBuf) {
+        ruidoBuf = ctx.createBuffer(1, ctx.sampleRate * 0.5, ctx.sampleRate)
+        const d = ruidoBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1
+      }
+      const s = ctx.createBufferSource(); s.buffer = ruidoBuf
+      const f = ctx.createBiquadFilter(); f.type = 'highpass'; f.frequency.value = pasa
+      const g = ctx.createGain(); g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur)
+      s.connect(f); f.connect(g); g.connect(dest); s.start(t); s.stop(t + dur + 0.02)
+    }
+    function efecto (cual) {
+      if (!efectos || !listo()) return
+      const t = ctx.currentTime + 0.01
+      if (cual === 'agregar') { tono(salida, 520, t, 0.12, 0.22, 'sine', 880); tono(salida, 1040, t + 0.05, 0.1, 0.06, 'triangle') }
+      else if (cual === 'sacar') tono(salida, 600, t, 0.12, 0.14, 'sine', 330)
+      else if (cual === 'listo') [72, 76, 79, 84].forEach((m, i) => { tono(salida, nota(m), t + i * 0.09, 0.5, 0.16, 'triangle'); tono(salida, nota(m + 12), t + i * 0.09, 0.3, 0.04, 'sine') })
+      else if (cual === 'toque') tono(salida, 700, t, 0.06, 0.08, 'sine', 900)
+    }
+    // Musica: progresion de 4 acordes con piano suave, bajo y una bateria liviana.
+    const ACORDES = [[50, 53, 57, 60, 64], [43, 53, 57, 59, 62], [48, 52, 55, 59, 62], [45, 52, 55, 60, 64]] // Dm9 G13 Cmaj9 Am9
+    const ESCALA = [72, 74, 76, 79, 81, 84]
+    function prenderMusica () {
+      if (musica || !listo()) return
+      const previa = momentoAhora() === 'previa'
+      const bpm = previa ? 112 : 82
+      const paso = 60 / bpm / 2 // corcheas
+      const gan = ctx.createGain(); gan.gain.value = 0.0001
+      const filtro = ctx.createBiquadFilter(); filtro.type = 'lowpass'; filtro.frequency.value = previa ? 3200 : 1700
+      gan.connect(filtro); filtro.connect(salida)
+      gan.gain.exponentialRampToValueAtTime(previa ? 0.5 : 0.42, ctx.currentTime + 1.5)
+      let n = 0; let prox = ctx.currentTime + 0.1
+      const tocar = (t, i) => {
+        const compas = Math.floor(i / 8) % 4; const tiempo = i % 8
+        const ac = ACORDES[compas]
+        if (tiempo === 0) {
+          tono(gan, nota(ac[0] - 12), t, paso * 7, 0.32, 'sine')
+          ac.slice(1).forEach((m, j) => tono(gan, nota(m), t + j * 0.012, paso * 7.5, 0.07, 'triangle'))
+        }
+        if (previa && tiempo === 4) tono(gan, nota(ac[0] - 12), t, paso * 3, 0.24, 'sine')
+        if (!previa && tiempo === 5) ac.slice(2).forEach((m) => tono(gan, nota(m), t, paso * 2.5, 0.04, 'triangle'))
+        // Bateria: bombo, aro y platillo.
+        if (previa ? tiempo % 2 === 0 : (tiempo === 0 || tiempo === 5)) tono(gan, 120, t, 0.18, previa ? 0.5 : 0.42, 'sine', 45)
+        if (tiempo === 2 || tiempo === 6) ruido(gan, t, previa ? 0.12 : 0.16, previa ? 0.12 : 0.08, 1800)
+        ruido(gan, t, 0.03, tiempo % 2 ? 0.03 : 0.05, 7000)
+        // Melodia salteada, distinta cada vuelta.
+        if ((tiempo === 1 || tiempo === 3 || tiempo === 6) && Math.random() < (previa ? 0.45 : 0.32)) tono(gan, nota(ESCALA[Math.floor(Math.random() * ESCALA.length)]), t, paso * 2.2, 0.05, 'sine')
+      }
+      const timer = setInterval(() => {
+        while (prox < ctx.currentTime + 0.3) { tocar(prox, n++); prox += paso }
+      }, 80)
+      musica = { gan, timer }
+    }
+    function apagarMusica () {
+      if (!musica) return
+      const m = musica; musica = null
+      m.gan.gain.cancelScheduledValues(ctx.currentTime)
+      m.gan.gain.setValueAtTime(Math.max(0.0001, m.gan.gain.value), ctx.currentTime)
+      m.gan.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.6)
+      setTimeout(() => { clearInterval(m.timer); m.gan.disconnect() }, 700)
+    }
+    // Si la persona se va de la pestana, la musica se calla (y vuelve al regresar).
+    let pausada = false
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden && musica) { apagarMusica(); pausada = true } else if (!document.hidden && pausada) { pausada = false; prenderMusica(); pintarBoton() }
+    })
+    function pintarBoton () {
+      const b = $('musicaBtn'); if (!b) return
+      const on = !!musica || pausada
+      b.classList.toggle('sonando', on)
+      b.setAttribute('aria-pressed', on ? 'true' : 'false')
+      b.setAttribute('aria-label', on ? 'Apagar la música' : 'Poner música')
+    }
+    return {
+      hay: !!AC,
+      efecto,
+      musica: () => !!musica,
+      alternarMusica () { if (musica) apagarMusica(); else { prenderMusica(); efecto('toque') } pintarBoton(); return !!musica },
+      efectos: () => efectos,
+      alternarEfectos () { efectos = !efectos; guardar('tienda.sonidos', efectos); if (efectos) efecto('agregar'); return efectos },
+      pintarBoton
+    }
+  })()
+
   // ---------- Carrito ----------
   const cuantos = (k) => carrito[k] || 0
   const oyentes = new Set() // lo que se repinta con cualquier cambio del pedido
@@ -1205,6 +1341,8 @@ body.en-local #piePagina { display: none; }
     for (const f of [...tarjetasVivas]) { if (!f.nodo.isConnected) tarjetasVivas.delete(f); else if (f.k === k) f.pintar() }
     for (const o of [...oyentes]) { if (!o.nodo.isConnected) oyentes.delete(o); else o.fn() }
     pintarPie()
+    if (n > antes) Sonido.efecto('agregar')
+    else if (n < antes) Sonido.efecto('sacar')
     if (n > antes) {
       golpe()
       const u = unidades()
@@ -2467,6 +2605,7 @@ body.en-local #piePagina { display: none; }
         datos.puntos ? el('p', { clase: 'aviso' }, 'Con tu teléfono sumás puntos cuando lo pagás.') : null,
         porWhatsApp ? el('a', { clase: 'btn whatsapp ancho-total', href: porWhatsApp, target: '_blank', rel: 'noopener' }, 'Avisar también por WhatsApp') : null,
         el('button', { type: 'button', clase: 'btn ancho-total', onclick: () => cerrarHoja() }, 'Volver a la tienda')), { clase: 'lateral' })
+      Sonido.efecto('listo')
       decir('Pedido enviado. Tu pedido llegó al local.')
     }
     const textoBoton = datos.pedidos ? 'Enviar pedido' : 'Enviar pedido por WhatsApp'
@@ -2572,6 +2711,7 @@ body.en-local #piePagina { display: none; }
   $('carritoBtn').addEventListener('click', abrirCarrito)
   $('pieBtn').addEventListener('click', abrirCarrito)
   $('menuBtn').addEventListener('click', abrirMenu)
+  $('musicaBtn').addEventListener('click', () => { const on = Sonido.alternarMusica(); decir(on ? 'Música prendida.' : 'Música apagada.') })
   $('inicioBtn').addEventListener('click', () => {
     if (!datos) return
     $('buscar').value = ''
