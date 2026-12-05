@@ -5,7 +5,7 @@
 //   - Guarda las fotos de los productos, asi no se bajan en cada visita.
 // Los productos y los precios los guarda la pagina misma (cache 'tienda-datos').
 
-const APP = 'tienda-app-v3'
+const APP = 'tienda-app-v1'
 const FOTOS = 'tienda-fotos-v1'
 const TOPE_FOTOS = 600
 
@@ -17,22 +17,14 @@ self.addEventListener('activate', (ev) => {
     .then(() => self.clients.claim()))
 })
 
-// Sin conexion y sin nada guardado: una pagina chica que lo dice claro y deja
-// probar de nuevo (en vez del cartel de error del navegador).
-const SIN_CONEXION = '<!doctype html><html lang="es-AR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Sin conexión</title>' +
-  '<style>body{margin:0;min-height:100vh;display:grid;place-items:center;font:16px/1.4 system-ui,sans-serif;background:#f3f5f9;color:#111827;text-align:center;padding:24px}' +
-  'h1{font-size:22px;margin:0 0 8px}p{color:#586274;margin:0 0 20px}button{font:inherit;font-weight:700;border:0;border-radius:14px;padding:14px 22px;background:#0b4fd6;color:#fff}' +
-  '@media (prefers-color-scheme:dark){body{background:#0c111d;color:#eef1f7}p{color:#9aa5b8}}</style></head>' +
-  '<body><main><h1>No hay conexión</h1><p>Revisá tu internet y volvé a abrir la tienda.</p><button onclick="location.reload()">Reintentar</button></main></body></html>'
-
 // Lo guardado ya; por detras se baja lo nuevo y queda para la proxima.
-function guardadoYRenovar (ev, nombre, clave, pedido, esPagina) {
+function guardadoYRenovar (ev, nombre, clave, pedido) {
   ev.respondWith(caches.open(nombre).then((c) => c.match(clave).then((ya) => {
     const nuevo = fetch(pedido).then((resp) => {
       if (resp.ok) c.put(clave, resp.clone())
       return resp
     })
-    if (!ya) return esPagina ? nuevo.catch(() => new Response(SIN_CONEXION, { status: 503, headers: { 'Content-Type': 'text/html; charset=utf-8' } })) : nuevo
+    if (!ya) return nuevo
     ev.waitUntil(nuevo.catch(() => null))
     return ya
   })))
@@ -55,7 +47,7 @@ self.addEventListener('fetch', (ev) => {
   // La pagina y sus archivos (iconos, el local en 3D): sin el ?p=&s= del link.
   if (url.origin === self.location.origin) {
     const clave = req.mode === 'navigate' ? url.origin + url.pathname : req.url
-    return guardadoYRenovar(ev, APP, clave, req.mode === 'navigate' ? new Request(req.url, { cache: 'no-cache' }) : req, req.mode === 'navigate')
+    return guardadoYRenovar(ev, APP, clave, req.mode === 'navigate' ? new Request(req.url, { cache: 'no-cache' }) : req)
   }
 
   // Las fotos de los productos (publicas, en la nube): de lo guardado. Una
