@@ -45,7 +45,7 @@ const S = {
 // La version de la app. Al abrirla (o al volver a ella) se fija si hay una
 // nueva publicada y, si la hay, se recarga sola: en el iPhone la app queda
 // abierta en memoria y si no, seguiria la vieja por dias.
-const VERSION_APP = '13.39'
+const VERSION_APP = '13.40'
 const $app = document.getElementById('app')
 const $tooltip = document.getElementById('tooltip')
 
@@ -863,9 +863,9 @@ function seccion (id, def) { SECCIONES[id] = def }
 // (Vencimientos y Pérdidas los ve tambien el encargado, sin lo que cuesta.)
 const SOLO_DUENIO = ['empleado', 'cierresemana', 'cierremes', 'envases', 'medios', 'rubrosganancia', 'personal', 'reportes', 'caja', 'gastos', 'apagar', 'proveedores', 'promos', 'cierres', 'historial', 'ventas', 'mayorista', 'metricas']
 const PERMISOS_ENCARGADO = ['verStock', 'ajustarStock', 'contar', 'recibir', 'pasar', 'clientes', 'productoNuevo', 'fotos', 'pedidosClientes', 'vender']
-// El empleado: vender y contar stock, nada mas (y solo con el turno abierto).
-const PERMISOS_EMPLEADO = ['contar', 'vender']
-const SECCIONES_EMPLEADO = ['inicio', 'vender', 'contar', 'ajustes', 'mas', 'mandado']
+// El empleado: vender, contar stock y recibir mercaderia, nada mas (y solo con el turno abierto).
+const PERMISOS_EMPLEADO = ['contar', 'vender', 'recibir']
+const SECCIONES_EMPLEADO = ['inicio', 'vender', 'contar', 'recibir', 'ajustes', 'mas', 'mandado']
 const esEncargado = () => S.rol === 'encargado'
 const esEmpleado = () => S.rol === 'empleado'
 function puede (permiso) {

@@ -160,7 +160,11 @@ function pasarACaja (l) {
 async function secRecibir (params) {
   if (!S.sucursal) return pintarSeccion('recibir', cabecera('Recibir mercadería'), el('div', { clase: 'tarjeta' }, vacio('Todavía no hay sucursales conectadas.', 'proveedores')))
   const suc = S.sucursal
-  const [lista, provs, peds, borradoresD] = await Promise.all([leerCatalogo(suc), leerDatos('proveedores').catch(() => ({})), leerDatos('pedidos_compra').catch(() => ({})), S.rol === 'duenio' ? leerDatos('recepcion_borradores').catch(() => ({})) : Promise.resolve({})])
+  // El empleado recibe solo con el turno iniciado: lo que llego, sin plata,
+  // sin proveedor ni pedido y sin crear productos.
+  const emp = esEmpleado()
+  if (emp && !(await estadoTurno()).puede) return pintarSeccion('recibir', cabecera('Recibir mercadería'), avisoSinTurno())
+  const [lista, provs, peds, borradoresD] = await Promise.all([leerCatalogo(suc), emp ? {} : leerDatos('proveedores').catch(() => ({})), emp ? {} : leerDatos('pedidos_compra').catch(() => ({})), S.rol === 'duenio' ? leerDatos('recepcion_borradores').catch(() => ({})) : Promise.resolve({})])
   const proveedores = (datosDe(provs, suc) || []).slice().sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'))
   const borradores = S.rol === 'duenio' ? (datosDe(borradoresD, suc) || []).filter((b) => b.estado === 'pendiente') : []
   const conCostos = puede('verCostos')
@@ -322,9 +326,10 @@ async function secRecibir (params) {
     // remito no reconocio. Se crea o se elige ahi mismo, sin salir de Recibir.
     poner(zonaFaltan, R.noEstan.length || R.sinReconocer.length ? el('div', { clase: 'tarjeta' },
       R.noEstan.length ? [el('b', {}, R.noEstan.length === 1 ? 'Este código no está cargado' : 'Estos códigos no están cargados'),
+        emp ? el('p', { clase: 'sub', estilo: { whiteSpace: 'normal' } }, 'No entran con esta recepción: avisale al encargado para que los cargue.') : null,
         el('div', { clase: 'lista' }, R.noEstan.map((c) => el('div', { clase: 'item' }, el('div', { clase: 'cuerpo' }, el('b', { clase: 'num' }, c)),
           el('div', { clase: 'fin fila', estilo: { gap: '6px' } },
-            el('button', { clase: 'btn chico primario', onclick: () => crearYRecibir({ codigo: c }) }, 'Crearlo'),
+            emp ? null : el('button', { clase: 'btn chico primario', onclick: () => crearYRecibir({ codigo: c }) }, 'Crearlo'),
             el('button', { clase: 'btn chico', onclick: () => { R.noEstan = R.noEstan.filter((x) => x !== c); pintar() } }, 'Sacar')))))] : null,
       R.sinReconocer.length ? [el('b', { estilo: { display: 'block', marginTop: R.noEstan.length ? '10px' : 0 } }, 'La foto no reconoció estos'),
         el('div', { clase: 'lista' }, R.sinReconocer.map((x, i) => el('div', { clase: 'item', estilo: { flexWrap: 'wrap' } },
@@ -480,6 +485,7 @@ async function secRecibir (params) {
       resto: !!(R.pedidoId && R.resto),
       proveedorId: R.proveedorId || null,
       numero: R.numero || '',
+      ts: new Date().toISOString(),
       lineas: lineas.map((l) => Object.assign(l.nuevo ? { nuevo: l.nuevo } : { productoId: l.productoId }, { cantidad: l.cantidad, costoUnit: conCostos && l.costoUnit > 0 ? l.costoUnit : null, vence: l.vence || '' },
         l.porCaja && l.unidadesCaja > 1 ? { cajas: l.cajas, unidadesCaja: l.unidadesCaja } : {})),
       deuda: !dePlata ? null : R.pago === 'apagar' && R.vence ? { vence: R.vence, importe: R.boleta || null } : R.pago === 'pagado' ? { pagado: { medio: R.medioPago || 'transferencia' }, importe: R.boleta || null } : null
@@ -507,12 +513,12 @@ async function secRecibir (params) {
             } }, 'Descartar')))
       }))) : null,
     el('div', { clase: 'tarjeta' },
-      el('label', { clase: 'campo' }, 'Proveedor', prov),
+      emp ? null : el('label', { clase: 'campo' }, 'Proveedor', prov),
       el('label', { clase: 'campo' }, 'Número de remito o factura', numero)),
     zonaPedido,
     el('div', { clase: 'fila', estilo: { gap: '8px', marginBottom: '10px' } },
       el('button', { clase: 'btn primario grande', estilo: { flex: '1' }, onclick: escanear }, icono('escanear'), 'Escanear lo que llegó'),
-      el('button', { clase: 'btn grande', onclick: fotoRemito, title: 'La caja lee el remito y carga los productos' }, icono('foto'), 'Foto del remito')),
+      emp ? null : el('button', { clase: 'btn grande', onclick: fotoRemito, title: 'La caja lee el remito y carga los productos' }, icono('foto'), 'Foto del remito')),
     buscadorParaAgregar(lista, (p) => { sumarARecibir(p); pintar() }),
     zonaFaltan,
     el('h3', {}, 'Lo que llegó'),
@@ -680,6 +686,7 @@ async function secInicioEmpleado () {
         el('div', { clase: 'mas-grilla' },
           el('button', { clase: 'acceso', onclick: () => ir('vender') }, el('span', { clase: 'ico' }, icono('ventas')), 'Vender'),
           el('button', { clase: 'acceso', onclick: () => ir('contar') }, el('span', { clase: 'ico' }, icono('contar')), 'Contar stock'),
+          el('button', { clase: 'acceso', onclick: () => ir('recibir') }, el('span', { clase: 'ico' }, icono('recibir')), 'Recibir mercadería'),
           el('button', { clase: 'acceso', onclick: () => escanearYAbrir() }, el('span', { clase: 'ico' }, icono('escanear')), 'Consultar precio')))
       : avisoSinTurno())
 }

@@ -9,7 +9,7 @@
 const ESPACIO = /\/paneles\//.test(self.registration.scope) ? new URL(self.registration.scope).pathname : ''
 const PREFIJO = ESPACIO ? 'cliente|' + ESPACIO + '|v' : 'bs-panel-v'
 const VERSION = PREFIJO + '13-38'
-const APP = ['./', 'index.html', 'estilos.css?v=13.39', 'app.js?v=13.39', 'lector.js?v=13.39', 'productos.js?v=13.39', 'perdidas.js?v=13.39', 'negocio.js?v=13.39', 'promociones.js?v=13.39', 'local.js?v=13.39', 'otros.js?v=13.39', 'personal.js?v=13.39', 'configuracion.js?v=13.39', 'cierres.js?v=13.39', 'mayorista-calculo.js?v=13.39', 'mayorista.js?v=13.39', 'metricas-calculo.js?v=13.39', 'metricas.js?v=13.39', 'personal-calculo.js?v=13.39', 'manifest.webmanifest', 'icono-192.png', 'icono-512.png']
+const APP = ['./', 'index.html', 'estilos.css?v=13.40', 'app.js?v=13.40', 'lector.js?v=13.40', 'productos.js?v=13.40', 'perdidas.js?v=13.40', 'negocio.js?v=13.40', 'promociones.js?v=13.40', 'local.js?v=13.40', 'otros.js?v=13.40', 'personal.js?v=13.40', 'configuracion.js?v=13.40', 'cierres.js?v=13.40', 'mayorista-calculo.js?v=13.40', 'mayorista.js?v=13.40', 'metricas-calculo.js?v=13.40', 'metricas.js?v=13.40', 'personal-calculo.js?v=13.40', 'manifest.webmanifest', 'icono-192.png', 'icono-512.png']
 // Las librerias van en un cache aparte que no se borra al actualizar la app:
 // el lector de codigos del iPhone (ZXing) se bajaba la primera vez y despues
 // de cada version nueva se perdia, y sin internet la camara no leia.
