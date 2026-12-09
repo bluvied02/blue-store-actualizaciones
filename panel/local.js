@@ -157,6 +157,97 @@ function pasarACaja (l) {
   derivarCaja(l)
 }
 
+const recepcionVacia = () => ({ lineas: [], proveedorId: '', numero: '', borradorId: null, aPagar: false, vence: sumarDias(hoyISO(), 21), pedidoId: '', pedidoNumero: '', resto: false })
+
+// En que sucursal entra lo que se recibe: bien a la vista, con el boton para
+// cambiarla (se lleva lo cargado). Con una sola sucursal no hace falta.
+function cartelSucursalRecibir (suc) {
+  if (S.sucursales.length < 2) return null
+  return el('div', { clase: 'aviso info cartel-sucursal' },
+    el('div', {}, el('span', { clase: 'sub' }, 'Estás recibiendo en'), el('b', { clase: 'grande' }, nombreSucursal(suc))),
+    el('button', { clase: 'btn chico', onclick: () => elegirSucursalRecibir(suc) }, 'Cambiar'))
+}
+
+function elegirSucursalRecibir (suc) {
+  abrirHoja({
+    titulo: '¿En qué sucursal recibís?',
+    cuerpo: el('div', { clase: 'lista' }, S.sucursales.map((x) => el('button', { clase: 'item', onclick: () => { cerrarHoja(); if (x.id !== suc) luegoDeAtras(() => pasarRecepcionA(suc, x.id)) } },
+      el('div', { clase: 'cuerpo' }, el('b', {}, x.nombre), x.id === suc ? el('div', { clase: 'sub' }, 'La de ahora') : null), icono('flecha'))))
+  })
+}
+
+// Pasa lo cargado a la lista de otra sucursal: cada local tiene sus propios
+// productos, asi que se buscan por codigo (o por nombre). Proveedor, pedido y
+// boleta son de cada local y no viajan.
+async function pasarRecepcionA (desde, hacia) {
+  const clave = 'bs.recibir.' + desde
+  const R = listaEscaneada(clave, recepcionVacia).datos
+  const lineas = R.lineas || []
+  let faltan = []
+  if (lineas.length) {
+    const cat = await leerCatalogo(hacia)
+    const porCodigo = new Map()
+    const porNombre = new Map()
+    for (const p of cat) {
+      for (const c of p.codigos || []) if (!porCodigo.has(c)) porCodigo.set(c, p)
+      const n = String(p.descripcion || '').trim().toUpperCase()
+      if (n && !porNombre.has(n)) porNombre.set(n, p)
+    }
+    const nuevas = []
+    for (const l of lineas) {
+      if (l.nuevo) { nuevas.push(l); continue }
+      const p = (l.codigo && porCodigo.get(l.codigo)) || porNombre.get(String(l.descripcion || '').trim().toUpperCase())
+      if (!p) { faltan.push(l.descripcion || l.codigo); continue }
+      nuevas.push(Object.assign({}, l, { productoId: p.id, descripcion: p.descripcion, stock: p.stock || 0 }))
+    }
+    const destino = listaEscaneada('bs.recibir.' + hacia, recepcionVacia)
+    const D = destino.datos
+    for (const l of nuevas) {
+      const ya = !l.nuevo && (D.lineas || []).find((x) => x.productoId === l.productoId)
+      if (ya) ya.cantidad = (ya.cantidad || 0) + (l.cantidad || 0)
+      else (D.lineas = D.lineas || []).push(l)
+    }
+    if (!D.numero && R.numero) D.numero = R.numero
+    destino.guardar()
+    if (faltan.length && !confirm('En ' + nombreSucursal(hacia) + ' no están cargados:\n\n' + faltan.slice(0, 8).join('\n') + (faltan.length > 8 ? '\n…' : '') + '\n\n¿Pasar el resto igual? (estos quedan en ' + nombreSucursal(desde) + ')')) {
+      // Se deshace: lo pasado se saca del destino.
+      for (const l of nuevas) {
+        const ya = (D.lineas || []).find((x) => (l.nuevo ? x === l : x.productoId === l.productoId))
+        if (!ya) continue
+        ya.cantidad = (ya.cantidad || 0) - (l.cantidad || 0)
+        if (l.nuevo || ya.cantidad <= 0) D.lineas = D.lineas.filter((x) => x !== ya)
+      }
+      destino.guardar()
+      return
+    }
+    // Lo que paso se saca de la sucursal de antes; lo que no estaba, se queda.
+    R.lineas = lineas.filter((l) => !l.nuevo && faltan.includes(l.descripcion || l.codigo))
+    if (!R.lineas.length) { guardarLocal(clave, null); S.listas[clave] = null } else guardarLocal(clave, R)
+  }
+  cambiarSucursal(hacia)
+}
+
+// La pregunta antes de mandar: la sucursal en grande y dos botones claros.
+function confirmarSucursalRecibir (suc, que, extra) {
+  return new Promise((resolver) => {
+    let listo = false
+    const fin = (v) => { if (!listo) { listo = true; resolver(v) } }
+    abrirHoja({
+      titulo: '¿Cargar en esta sucursal?',
+      alCerrar: () => fin(false),
+      cuerpo: el('div', {},
+        el('div', { clase: 'aviso info cartel-sucursal' }, el('div', {}, el('span', { clase: 'sub' }, 'Entra al stock de'), el('b', { clase: 'grande' }, nombreSucursal(suc)))),
+        el('p', {}, que),
+        extra ? el('p', { clase: 'sub', estilo: { whiteSpace: 'normal' } }, extra) : null,
+        S.sucursales.length > 1 ? el('p', { clase: 'sub', estilo: { whiteSpace: 'normal' } }, 'Si la mercadería es de otro local, tocá "Es otra sucursal".') : null),
+      botones: [
+        S.sucursales.length > 1 ? { texto: 'Es otra sucursal', alTocar: (cerrar) => { fin(false); cerrar(); luegoDeAtras(() => elegirSucursalRecibir(suc)) } } : null,
+        { texto: 'Sí, cargar en ' + nombreSucursal(suc), primario: true, alTocar: (cerrar) => { fin(true); cerrar() } }
+      ].filter(Boolean)
+    })
+  })
+}
+
 async function secRecibir (params) {
   if (!S.sucursal) return pintarSeccion('recibir', cabecera('Recibir mercadería'), el('div', { clase: 'tarjeta' }, vacio('Todavía no hay sucursales conectadas.', 'proveedores')))
   const suc = S.sucursal
@@ -168,7 +259,7 @@ async function secRecibir (params) {
   const proveedores = (datosDe(provs, suc) || []).slice().sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'))
   const borradores = S.rol === 'duenio' ? (datosDe(borradoresD, suc) || []).filter((b) => b.estado === 'pendiente') : []
   const conCostos = puede('verCostos')
-  const L = listaEscaneada('bs.recibir.' + suc, () => ({ lineas: [], proveedorId: '', numero: '', borradorId: null, aPagar: false, vence: sumarDias(hoyISO(), 21), pedidoId: '', pedidoNumero: '', resto: false }))
+  const L = listaEscaneada('bs.recibir.' + suc, recepcionVacia)
   const R = L.datos
 
   // Los pedidos que esperan mercaderia en esta sucursal (los sube la caja).
@@ -477,8 +568,10 @@ async function secRecibir (params) {
       })
     }
     const dePlata = conCostos && R.proveedorId && importe > 0
-    if (!confirm('¿Cargar ' + lineas.length + ' productos en ' + nombreSucursal(suc) + (nombreProv ? ' de ' + nombreProv : '') + (pedidoId ? ' (pedido ' + pedidoNumero + ')' : '') + '?' +
-      (dePlata && R.pago === 'apagar' ? '\n\nSe anota ' + plata(importe) + ' en A pagar.' : dePlata && R.pago === 'pagado' ? '\n\nSe anota ' + plata(importe) + ' como pagado al contado.' : ''))) return
+    // Se pregunta con la sucursal bien grande: una recepcion cargada en la
+    // sucursal equivocada suma el stock en el otro local (paso 08-12).
+    if (!(await confirmarSucursalRecibir(suc, lineas.length + ' productos' + (nombreProv ? ' de ' + nombreProv : '') + (pedidoId ? ' (pedido ' + pedidoNumero + ')' : ''),
+      dePlata && R.pago === 'apagar' ? 'Se anota ' + plata(importe) + ' en A pagar.' : dePlata && R.pago === 'pagado' ? 'Se anota ' + plata(importe) + ' como pagado al contado.' : ''))) return
     await mandarOrden(suc, 'recepcion', {
       borradorId: R.borradorId || null,
       pedidoId: pedidoId || null,
@@ -498,6 +591,7 @@ async function secRecibir (params) {
   pintar()
   pintarSeccion('recibir',
     cabecera('Recibir mercadería', nombreSucursal(suc) + ' · entra al stock cuando la caja lo aplica'),
+    cartelSucursalRecibir(suc),
     borradores.length ? el('div', { clase: 'tarjeta' },
       el('b', {}, 'Boletas para revisar (' + borradores.length + ')'),
       el('div', { clase: 'lista' }, borradores.map((b) => {
