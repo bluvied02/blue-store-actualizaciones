@@ -45,7 +45,7 @@ const S = {
 // La version de la app. Al abrirla (o al volver a ella) se fija si hay una
 // nueva publicada y, si la hay, se recarga sola: en el iPhone la app queda
 // abierta en memoria y si no, seguiria la vieja por dias.
-const VERSION_APP = '13.41'
+const VERSION_APP = '13.42'
 const $app = document.getElementById('app')
 const $tooltip = document.getElementById('tooltip')
 
@@ -519,6 +519,45 @@ async function vaciarCola () {
   }
 }
 
+// La caja marca la orden como hecha y DESPUES sube el stock y los datos nuevos:
+// con mucho para subir tarda mas de 5 segundos, y el celular se quedaba con el
+// numero viejo hasta cerrar la app (paso con una recepcion, 08-12). Por eso:
+// lo recibido se suma enseguida en lo guardado, y se vuelve a leer a los 5,
+// 20 y 45 segundos.
+function releerTrasAplicar (o, r, fn) {
+  const esperado = o && o.tipo === 'recepcion' && r.estado === 'aplicada' ? sumarRecibidoAlCatalogo(o) : null
+  const vueltas = [5000, 20000, 45000]
+  vueltas.forEach((ms, i) => setTimeout(async () => {
+    for (const k of Object.keys(S.cache)) if (/^[cd]:/.test(k)) delete S.cache[k]
+    // Si la caja todavia no subio el stock nuevo, se sigue mostrando lo
+    // recibido (hasta la ultima vuelta, que manda lo que diga la nube).
+    if (esperado && i < vueltas.length - 1) {
+      try {
+        const cat = await leerCatalogo(o.sucursal_id, true)
+        for (const p of cat) { const x = esperado[p.id]; if (x && Number(p.stock) === x.antes) p.stock = x.despues }
+      } catch (e) {}
+    }
+    if (i === 0 && fn) { try { fn(r) } catch (e) {} } else if (typeof refrescarSeccion === 'function') refrescarSeccion()
+  }, ms))
+}
+
+// Suma lo recibido al catalogo guardado; devuelve { id: { antes, despues } }.
+function sumarRecibidoAlCatalogo (o) {
+  const c = S.cache['c:' + o.sucursal_id]
+  if (!c) return null
+  const esperado = {}
+  for (const l of ((o.datos || {}).lineas || [])) {
+    const p = l.productoId && c.v.find((x) => x.id === l.productoId)
+    if (!p || !(Number(l.cantidad) > 0)) continue
+    const antes = esperado[p.id] ? esperado[p.id].antes : (Number(p.stock) || 0)
+    p.stock = (Number(p.stock) || 0) + Number(l.cantidad)
+    esperado[p.id] = { antes, despues: p.stock }
+  }
+  c.t = Date.now()
+  if (typeof refrescarSeccion === 'function') refrescarSeccion()
+  return esperado
+}
+
 // Mira cada pocos segundos como les fue a las ordenes que esperan a la caja.
 function seguirOrdenes () {
   if (S.relojOrdenes || !S.esperando.size) return
@@ -545,7 +584,7 @@ function seguirOrdenes () {
         // unos segundos antes de volver a leer, asi no se ve el valor viejo.
         const fn = S.alTerminar.get(r.id)
         S.alTerminar.delete(r.id)
-        if (o && o.silencioso) { if (fn) { try { fn(r) } catch (e) {} } } else setTimeout(() => { S.cache = {}; if (fn) { try { fn(r) } catch (e) {} } }, 5000)
+        if (o && o.silencioso) { if (fn) { try { fn(r) } catch (e) {} } } else releerTrasAplicar(o, r, fn)
       }
       if (mal.length === 1 && !bien.length) toast('✗ ' + mal[0], 'mal', 9, () => ir('mandado'))
       else if (mal.length) toast('✗ ' + mal.length + (mal.length === 1 ? ' cosa no se pudo' : ' cosas no se pudieron') + (bien.length ? ' y ' + bien.length + (bien.length === 1 ? ' salió bien' : ' salieron bien') : '') + '. Tocá para ver por qué.', 'mal', 10, () => ir('mandado'))
@@ -767,7 +806,12 @@ async function entrarAlPanel (sesion) {
     if (document.hidden) { S.ocultaDesde = Date.now(); return }
     pedirBloqueo(false)
     buscarVersionNueva(); vaciarCola(); revisarPermiso()
-    if (S.seccion === 'inicio' && !S.hojas.length) render()
+    // Volviendo de otra app despues de un rato: los datos se leen de nuevo
+    // (antes habia que cerrar la app para ver el stock recibido).
+    const fuera = Date.now() - (S.ocultaDesde || Date.now())
+    if (fuera > 20000) for (const k of Object.keys(S.cache)) if (/^[cd]:/.test(k)) delete S.cache[k]
+    seguirOrdenes()
+    if ((S.seccion === 'inicio' || fuera > 20000) && !S.hojas.length) render()
   })
   window.addEventListener('online', () => vaciarCola())
   window.addEventListener('offline', () => red(false))
