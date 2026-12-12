@@ -590,7 +590,8 @@ async function secRecibir (params) {
 
   pintar()
   pintarSeccion('recibir',
-    cabecera('Recibir mercadería', nombreSucursal(suc) + ' · entra al stock cuando la caja lo aplica'),
+    cabecera('Recibir mercadería', nombreSucursal(suc) + ' · entra al stock cuando la caja lo aplica',
+      S.rol === 'duenio' ? el('button', { clase: 'btn', onclick: () => hojaHistorialRecepciones(suc) }, icono('historial'), 'Lo que se recibió') : null),
     cartelSucursalRecibir(suc),
     borradores.length ? el('div', { clase: 'tarjeta' },
       el('b', {}, 'Boletas para revisar (' + borradores.length + ')'),
@@ -622,6 +623,99 @@ async function secRecibir (params) {
     el('div', { clase: 'fila', estilo: { gap: '8px', marginTop: '8px' } },
       el('button', { clase: 'btn', onclick: () => { if (R.lineas.length && !confirm('¿Borrar todo lo cargado?')) return; R.borradorId = null; L.nueva(); S.listas['bs.recibir.' + suc] = null; refrescarSeccion() } }, 'Empezar de nuevo'),
       el('button', { clase: 'btn primario', estilo: { flex: '1' }, onclick: () => mandar() }, icono('ok'), 'Cargar en la caja')))
+}
+
+// --- HISTORIAL DE LO RECIBIDO (solo el dueño) ---------------------------------------
+//
+// Lo mismo que Recibir → Recepciones en la caja: cada recepcion con quien la
+// hizo, cuando, el proveedor, lo que entro y lo que costo. Las recepciones no
+// suben a la nube: se le piden a la caja (orden 'recepciones_historial').
+
+function hojaHistorialRecepciones (suc) {
+  const est = { dias: 30, texto: '', anuladas: false, datos: null, pedido: null }
+  const caja = el('div', {})
+  const busca = el('input', { type: 'search', placeholder: 'Buscar proveedor, remito, producto o quién', estilo: { width: '100%' } })
+  const chips = el('div', { clase: 'chips', estilo: { margin: '8px 0', flexWrap: 'wrap' } })
+  const fechaHora = (iso) => new Date(iso).toLocaleString('es-AR', { weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
+  const pintarChips = () => poner(chips,
+    [[7, '7 días'], [30, '30 días'], [90, '3 meses'], [365, '1 año']].map(([v, t]) => el('button', { clase: 'btn chico' + (est.dias === v ? ' primario' : ''), onclick: () => { if (est.dias === v) return; est.dias = v; pintarChips(); pedir() } }, t)),
+    el('button', { clase: 'btn chico' + (est.anuladas ? ' primario' : ''), onclick: () => { est.anuladas = !est.anuladas; pintarChips(); pintar() } }, 'Ver anuladas'))
+  busca.addEventListener('input', () => { est.texto = busca.value; pintar() })
+
+  const textoPago = (d) => {
+    if (!d) return 'No está anotada en A pagar.'
+    const MED = { caja: 'efectivo de la caja', efectivo: 'efectivo', transferencia: 'transferencia', mercado_pago: 'Mercado Pago', cheque: 'cheque', otro: 'otro medio', devolucion: 'devolución' }
+    const saldo = d.importe - (d.pagado || 0)
+    if ((d.pagos || []).length && saldo <= 0) return 'Pagada ' + plata(d.importe) + ': ' + d.pagos.map((p) => (MED[p.medio] || p.medio) + ' el ' + fechaCorta(p.fecha)).join(', ') + '.'
+    return 'A pagar ' + plata(d.importe) + (d.pagado ? ' (ya pagado ' + plata(d.pagado) + ', falta ' + plata(saldo) + ')' : '') + (d.vence ? ' · vence el ' + fechaCorta(d.vence) : '') + '.'
+  }
+
+  const detalle = (r) => abrirHoja({
+    titulo: 'Recepción · ' + r.p,
+    completa: true,
+    cuerpo: el('div', {},
+      r.an ? el('div', { clase: 'aviso mal' }, el('b', {}, (r.an.corregida ? 'Corregida' : 'Anulada') + (r.an.por ? ' por ' + r.an.por : '') + (r.an.en ? ' · ' + fechaHora(r.an.en) : '')), (r.an.motivo || '') + (r.an.corregida ? ' · la buena es la corrección' : ' · el stock que había entrado ya se sacó')) : null,
+      r.cor ? el('div', { clase: 'aviso' }, el('b', {}, 'Es la corrección de una recepción anterior'), 'La original quedó anulada (se ve con "Ver anuladas").') : null,
+      el('div', { clase: 'kpis' },
+        el('div', { clase: 'kpi' }, el('div', { clase: 'r' }, 'Recibida'), el('div', { clase: 'v', estilo: { fontSize: '15px' } }, new Date(r.f).toLocaleString('es-AR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }))),
+        el('div', { clase: 'kpi' }, el('div', { clase: 'r' }, 'Por'), el('div', { clase: 'v', estilo: { fontSize: '15px' } }, r.u)),
+        el('div', { clase: 'kpi' }, el('div', { clase: 'r' }, 'Remito / factura'), el('div', { clase: 'v', estilo: { fontSize: '15px' } }, r.n || 'sin número')),
+        el('div', { clase: 'kpi' }, el('div', { clase: 'r' }, 'Total'), el('div', { clase: 'v', estilo: { fontSize: '15px' } }, r.sc && !r.t ? 'sin costos' : plata(r.t || 0)))),
+      el('div', { clase: 'tarjeta sin-relleno' }, el('div', { clase: 'lista' }, r.l.map(([desc, cant, costo]) => el('div', { clase: 'item' },
+        el('div', { clase: 'cuerpo' }, el('b', { estilo: { whiteSpace: 'normal' } }, desc), el('div', { clase: 'sub' }, costo == null ? 'sin costo' : plata(costo) + ' c/u')),
+        el('div', { estilo: { textAlign: 'right', whiteSpace: 'nowrap' } }, el('b', {}, unidades(cant)), costo == null ? null : el('div', { clase: 'sub' }, plata(Math.round(cant * costo / 1000)))))))),
+      r.obs ? el('p', { clase: 'sub', estilo: { whiteSpace: 'normal' } }, 'Observaciones: ' + r.obs) : null,
+      el('p', { clase: 'sub', estilo: { whiteSpace: 'normal' } }, textoPago(r.de)),
+      el('p', { clase: 'sub', estilo: { whiteSpace: 'normal' } }, 'Para corregirla o anularla: en la caja, Recibir → Recepciones.'))
+  })
+
+  const pintar = () => {
+    const d = est.datos
+    if (!d) return
+    const q = est.texto.trim().toLowerCase()
+    const lista = d.recepciones.filter((r) => (est.anuladas || !r.an) &&
+      (!q || (r.p + ' ' + r.n + ' ' + r.u + ' ' + r.l.map((x) => x[0]).join(' ')).toLowerCase().includes(q)))
+    const vivas = lista.filter((r) => !r.an)
+    poner(caja,
+      el('div', { clase: 'kpis' },
+        el('div', { clase: 'kpi' }, el('div', { clase: 'r' }, 'Recepciones'), el('div', { clase: 'v' }, String(vivas.length))),
+        el('div', { clase: 'kpi' }, el('div', { clase: 'r' }, 'Mercadería'), el('div', { clase: 'v' }, plata(vivas.reduce((s, r) => s + (r.t || 0), 0)))),
+        el('div', { clase: 'kpi' }, el('div', { clase: 'r' }, 'Unidades'), el('div', { clase: 'v' }, unidades(vivas.reduce((s, r) => s + r.un, 0))))),
+      lista.length ? el('div', { clase: 'tarjeta sin-relleno' }, el('div', { clase: 'lista' }, lista.map((r) => el('div', { clase: 'item', estilo: Object.assign({ cursor: 'pointer' }, r.an ? { opacity: '.55' } : null), onclick: () => detalle(r) },
+        el('div', { clase: 'cuerpo' },
+          el('b', { clase: r.sp ? 'ambar' : '' }, r.p),
+          r.an ? el('span', { clase: 'chip mal', estilo: { marginLeft: '6px' } }, r.an.corregida ? 'Corregida' : 'Anulada') : null,
+          r.cor ? el('span', { clase: 'chip', estilo: { marginLeft: '6px' } }, 'Corrección') : null,
+          el('div', { clase: 'sub' }, fechaHora(r.f) + ' · ' + r.u),
+          el('div', { clase: 'sub' }, [r.n ? 'N° ' + r.n : null, r.l.length + (r.l.length === 1 ? ' producto' : ' productos'), unidades(r.un) + ' u.'].filter(Boolean).join(' · '))),
+        el('div', { estilo: { textAlign: 'right', whiteSpace: 'nowrap' } },
+          r.sc && !r.t ? el('span', { clase: 'chip alerta' }, 'sin costos') : el('b', {}, plata(r.t || 0)),
+          r.de ? el('div', { clase: 'sub' + (r.de.importe - (r.de.pagado || 0) > 0 ? ' ambar' : '') }, r.de.importe - (r.de.pagado || 0) > 0 ? 'a pagar' : 'pagada') : null))))) : el('p', { clase: 'sub' }, 'Ninguna recepción en este período.'))
+  }
+
+  const pedir = () => {
+    est.datos = null
+    poner(caja, el('div', { clase: 'aviso' }, el('b', {}, 'Pidiéndoselo a la caja de ' + nombreSucursal(suc) + '…'), 'Tarda hasta un minuto. La caja tiene que estar prendida.'))
+    const pedido = est.pedido = {}
+    mandarOrden(suc, 'recepciones_historial', { dias: est.dias }, {
+      callado: true,
+      silencioso: true,
+      texto: 'Historial de recepciones',
+      alTerminar: (r) => {
+        if (est.pedido !== pedido) return
+        const res = r.resultado || {}
+        if (r.estado === 'aplicada' && res.datos) { est.datos = res.datos; pintar() } else poner(caja, el('div', { clase: 'aviso mal' }, el('b', {}, 'No se pudo'), res.error || 'La caja no respondió.'))
+      }
+    })
+  }
+
+  pintarChips()
+  abrirHoja({
+    titulo: 'Lo que se recibió · ' + nombreSucursal(suc),
+    completa: true,
+    cuerpo: el('div', {}, busca, chips, caja)
+  })
+  pedir()
 }
 
 // --- ENCARGOS DE CLIENTES ---------------------------------------------------------------
