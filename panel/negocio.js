@@ -233,7 +233,7 @@ async function secVentas () {
 
 // --- REPORTES ------------------------------------------------------------------
 
-const PERIODOS_REPORTE = [['hoy', 'Hoy'], ['ayer', 'Ayer'], ['semana', '7 días'], ['mes', 'Este mes'], ['mesPasado', 'Mes pasado'], ['30', '30 días'], ['anio', 'Este año'], ['elegir', 'Elegir día y hora']]
+const PERIODOS_REPORTE = [['hoy', 'Hoy'], ['ayer', 'Ayer'], ['semana', '7 días'], ['mes', 'Este mes'], ['mesPasado', 'Mes pasado'], ['30', '30 días'], ['anio', 'Este año'], ['elegir', 'Elegir otro día']]
 
 // Junta los reportes de varias sucursales (por nombre de producto, familia...).
 function juntarReportes (lista) {
@@ -266,7 +266,7 @@ function juntarReportes (lista) {
 async function secReportes (params) {
   const E = S.rep = Object.assign({ periodo: 'hoy', todas: false, ver: 'importe' }, S.rep || {}, params.periodo ? { periodo: params.periodo } : {})
   const ids = E.todas && S.sucursales.length > 1 ? S.sucursales.map((x) => x.id) : [S.sucursal]
-  const segPeriodo = el('div', { clase: 'filtros' }, PERIODOS_REPORTE.map(([id, t]) => el('button', { clase: 'filtro' + (E.periodo === id ? ' activo' : ''), onclick: () => { E.periodo = id; render() } }, t)))
+  const segPeriodo = el('div', { clase: 'filtros envolver' }, PERIODOS_REPORTE.map(([id, t]) => el('button', { clase: 'filtro' + (E.periodo === id ? ' activo' : ''), onclick: () => { E.periodo = id; render() } }, t)))
   const segSuc = S.sucursales.length > 1 ? el('div', { clase: 'seg', estilo: { marginBottom: '10px' } },
     el('button', { clase: E.todas ? '' : 'activo', onclick: () => { E.todas = false; render() } }, nombreSucursal(S.sucursal)),
     el('button', { clase: E.todas ? 'activo' : '', onclick: () => { E.todas = true; render() } }, 'Todas')) : null
