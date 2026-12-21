@@ -265,6 +265,8 @@ function juntarReportes (lista) {
 
 async function secReportes (params) {
   const E = S.rep = Object.assign({ periodo: 'hoy', todas: false, ver: 'importe' }, S.rep || {}, params.periodo ? { periodo: params.periodo } : {})
+  // El periodo que viene de Inicio se usa una sola vez: si quedaba, cada toque volvia a ese.
+  if (params.periodo) delete params.periodo
   const ids = E.todas && S.sucursales.length > 1 ? S.sucursales.map((x) => x.id) : [S.sucursal]
   const segPeriodo = el('div', { clase: 'filtros envolver' }, PERIODOS_REPORTE.map(([id, t]) => el('button', { clase: 'filtro' + (E.periodo === id ? ' activo' : ''), onclick: () => { E.periodo = id; render() } }, t)))
   const segSuc = S.sucursales.length > 1 ? el('div', { clase: 'seg', estilo: { marginBottom: '10px' } },

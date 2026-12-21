@@ -152,6 +152,7 @@ async function secProductos (params) {
   const rama = (id) => { const s = new Set([id]); const pend = [id]; while (pend.length) for (const h of hijos[pend.pop()] || []) if (!s.has(h)) { s.add(h); pend.push(h) } return s }
 
   const E = S.prod = Object.assign({ busca: '', filtro: 'todos', familia: '', proveedor: '', orden: 'vendidos', rapido: leerLocal('bs.rapido', true), sel: null }, S.prod || {}, params.filtro ? { filtro: params.filtro } : {})
+  if (params.filtro) delete params.filtro // se usa una sola vez (si no, cada toque volvia a ese filtro)
   const busca = el('input', { type: 'search', placeholder: 'Nombre o código…', valor: E.busca, enterkeyhint: 'search' })
   const zona = el('div', { clase: 'lista' })
   const barraSel = el('div', {})
