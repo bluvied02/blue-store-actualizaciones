@@ -45,7 +45,7 @@ const S = {
 // La version de la app. Al abrirla (o al volver a ella) se fija si hay una
 // nueva publicada y, si la hay, se recarga sola: en el iPhone la app queda
 // abierta en memoria y si no, seguiria la vieja por dias.
-const VERSION_APP = '13.46'
+const VERSION_APP = '13.47'
 const $app = document.getElementById('app')
 const $tooltip = document.getElementById('tooltip')
 
@@ -413,7 +413,7 @@ const NOMBRE_ORDEN = {
   cierre_semana_previsualizar: 'Calcular cierre semanal', cierre_semana_mercadopago: 'Mercado Pago', cierre_mes_previsualizar: 'Calcular cierre mensual',
   ventas_dia: 'Ventas de un día',
   movimientos_producto: 'Movimientos de un producto',
-  recepciones_historial: 'Historial de recepciones',
+  recepciones_historial: 'Historial de recepciones', recepcion_cruce_ver: 'Comparar una boleta', recepcion_cruce: 'Costos de una boleta',
   cuenta_detalle: 'Resumen de cuenta',
   producto: 'Cambio de producto', stock: 'Ajuste de stock', stock_negativos_cero: 'Negativos puestos en cero', perdida_registrar: 'Pérdida registrada', perdida_anular: 'Pérdida anulada', aumento: 'Aumento de precios', producto_nuevo: 'Producto nuevo',
   promo_estado: 'Promo', promo_borrar: 'Borrar promo', promo_guardar: 'Promo nueva', anular_venta: 'Anular venta', devolver_mp: 'Devolver por Mercado Pago', anulacion_rechazar: 'No anular',
@@ -1206,14 +1206,15 @@ async function secInicio () {
   if (esEmpleado()) return secInicioEmpleado()
   if (esEncargado()) return secInicioEncargado()
   const todas = !!leerLocal('bs.inicioTodas', false) && S.sucursales.length > 1
-  const [resumenes, reps, hists, anul, deudas, boletas, malClaude] = await Promise.all([
+  const [resumenes, reps, hists, anul, deudas, boletas, malClaude, sinBoleta] = await Promise.all([
     leerResumen(true),
     leerDatos('reportes').catch(() => ({})),
     leerDatos('historial').catch(() => ({})),
     leerDatos('anulaciones').catch(() => ({})),
     leerDatos('deudas').catch(() => ({})),
     boletasParaRevisar().catch(() => []),
-    noEntroDeClaude().catch(() => [])
+    noEntroDeClaude().catch(() => []),
+    sinBoletaPorSucursal().catch(() => [])
   ])
   const ids = todas ? S.sucursales.map((x) => x.id) : [S.sucursal]
   const filas = resumenes.filter((r) => ids.includes(r.sucursal_id))
@@ -1272,6 +1273,7 @@ async function secInicio () {
   if (pendPrecio) alertas.push(['alerta', 'gastos', pendPrecio + (pendPrecio === 1 ? ' precio para revisar' : ' precios para revisar'), 'Subió el costo al recibir: decidí si cambiás el precio', () => hojaPreciosPendientes()])
   const esperando = S.cola.length + S.esperando.size
   if (esperando) alertas.push(['info', 'nube', esperando + (esperando === 1 ? ' cambio en camino' : ' cambios en camino'), S.cola.length ? 'Se mandan cuando vuelva internet' : 'Esperando que la caja lo aplique', () => hojaConexion()])
+  for (const x of sinBoleta) alertas.unshift(['info', 'recibir', x.lista.length === 1 ? 'Mercadería que espera la boleta' : x.lista.length + ' recepciones esperan la boleta', x.nombre + ' · ya están en el stock, faltan los costos', () => hojaSinBoleta(x.id, x.lista)])
   // Las boletas son de cualquier sucursal: Claude las deja donde se le dijo.
   for (const x of boletas.slice().reverse()) alertas.unshift(['info', 'recibir', textoBoletas(x), subBoletas(x), () => abrirBoletas(x)])
   if (malClaude.length) alertas.unshift(['mal', 'claude', malClaude.length === 1 ? 'Algo que mandó Claude no entró' : malClaude.length + ' cosas que mandó Claude no entraron', malClaude.length === 1 && malClaude[0].error ? malClaude[0].texto + ': ' + malClaude[0].error : 'Tocá para ver por qué', () => ir('mandado', { filtro: 'claude' })])

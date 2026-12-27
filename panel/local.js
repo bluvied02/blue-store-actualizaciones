@@ -297,7 +297,7 @@ async function secRecibir (params) {
     delete params.boleta
     const b = borradores.find((x) => x.id === id)
     // Si ya la estaba revisando, sigue como la dejo.
-    if (b && R.borradorId !== b.id) setTimeout(() => { if (S.seccion === 'recibir' && S.sucursal === suc) cargarBorrador(b) }, 0)
+    if (b && R.borradorId !== b.id) setTimeout(() => { if (S.seccion === 'recibir' && S.sucursal === suc) { if (b.coincide) hojaCruce(suc, { borradorId: b.id }); else cargarBorrador(b) } }, 0)
     else if (b) toast('Ya la estabas revisando: seguí donde la dejaste.', '', 4)
     else esperarBoleta(id, suc)
   }
@@ -609,10 +609,13 @@ async function secRecibir (params) {
       el('div', { clase: 'lista' }, borradores.map((b) => {
         const doc = b.documento || {}
         const proveedor = (proveedores.find((p) => p.id === b.proveedorId) || {}).nombre || b.proveedorTexto || 'Sin proveedor'
+        const ya = conCostos ? b.coincide : null
         return el('div', { clase: 'item', estilo: { flexWrap: 'wrap' } },
-          el('div', { clase: 'cuerpo' }, el('b', {}, proveedor), el('div', { clase: 'sub' }, [doc.numero || 'Sin número', (b.lineas || []).length + ' productos', conCostos && doc.total != null ? plata(doc.total) : null].filter(Boolean).join(' · '))),
-          el('div', { clase: 'fin fila', estilo: { gap: '6px' } },
-            R.borradorId === b.id && R.lineas.length ? el('span', { clase: 'chip info' }, 'Abierta') : el('button', { clase: 'btn chico primario', onclick: () => cargarBorrador(b) }, 'Cargar'),
+          el('div', { clase: 'cuerpo' }, el('b', {}, proveedor), el('div', { clase: 'sub' }, [doc.numero || 'Sin número', (b.lineas || []).length + ' productos', conCostos && doc.total != null ? plata(doc.total) : null].filter(Boolean).join(' · ')),
+            ya ? el('div', { clase: 'sub ambar', estilo: { whiteSpace: 'normal' } }, textoYaRecibida(ya)) : null),
+          el('div', { clase: 'fin fila', estilo: { gap: '6px', flexWrap: 'wrap' } },
+            ya ? el('button', { clase: 'btn chico primario', onclick: () => hojaCruce(suc, { borradorId: b.id }) }, 'Poner los costos') : null,
+            R.borradorId === b.id && R.lineas.length ? el('span', { clase: 'chip info' }, 'Abierta') : el('button', { clase: 'btn chico' + (ya ? '' : ' primario'), onclick: () => { if (!ya || confirm(textoYaRecibida(ya) + ' Si la recibís de nuevo, el stock se suma dos veces. ¿Es otra mercadería?')) cargarBorrador(b) } }, ya ? 'Es otra' : 'Cargar'),
             el('button', { clase: 'btn chico', onclick: async () => {
               if (!confirm('¿Descartar esta boleta?')) return
               await mandarOrden(suc, 'recepcion_borrador_quitar', { id: b.id, motivo: 'Descartada desde el celular' }, { texto: 'Descartar boleta', alTerminar: () => refrescarSeccion() })
@@ -636,11 +639,110 @@ async function secRecibir (params) {
       el('button', { clase: 'btn primario', estilo: { flex: '1' }, onclick: () => mandar() }, icono('ok'), 'Cargar en la caja')))
 }
 
+// --- LA BOLETA CONTRA LO RECIBIDO (solo el dueño) ------------------------------------
+//
+// En el local cuentan y cargan sin costos. Cuando aparece la boleta, la caja la
+// compara con lo recibido (orden 'recepcion_cruce_ver', no cambia nada) y con un
+// solo toque se ponen todos los costos y el pago. El stock no se mueve.
+
+const cuandoRecibida = (iso) => new Date(iso).toLocaleString('es-AR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false })
+const textoYaRecibida = (x) => 'Ya la recibió ' + x.quien + ' el ' + cuandoRecibida(x.fecha) + ' (' + x.coinciden + ' de ' + x.de + ' productos).'
+
+function hojaCruce (suc, datos) {
+  const zona = el('div', {}, el('div', { clase: 'aviso' }, el('b', {}, 'Comparando la boleta con lo que se recibió…'), 'Lo hace la caja de ' + nombreSucursal(suc) + ': tarda hasta un minuto.'))
+  abrirHoja({ titulo: 'Boleta contra lo recibido', completa: true, cuerpo: zona })
+  const mal = (t) => poner(zona, el('div', { clase: 'aviso mal' }, el('b', {}, 'No se pudo'), t))
+  const bloque = (titulo, filas) => filas.length ? [el('h3', {}, titulo + ' (' + filas.length + ')'), el('div', { clase: 'tarjeta sin-relleno' }, el('div', { clase: 'lista' }, filas.map(([a, b, clase]) => el('div', { clase: 'item' }, el('div', { clase: 'cuerpo' }, el('b', { estilo: { whiteSpace: 'normal' } }, a), el('div', { clase: 'sub ' + (clase || ''), estilo: { whiteSpace: 'normal' } }, b))))))] : null
+
+  const pintar = (c) => {
+    if (!c.encontrada) return mal('La caja no encontró a qué mercadería corresponde esta boleta.')
+    const distintas = c.renglones.filter((x) => x.cantidad !== x.recibido)
+    const cambian = c.renglones.filter((x) => x.costoUnit != null && x.costoUnit !== x.costoAntes && !x.masNueva)
+    const conPago = !(c.deuda && c.deuda.pagado) && !c.deudaSuelta && !!c.proveedorId
+    const modo = el('select', {}, [['', '— elegí —'], ['deuda', 'Queda a pagar'], ['transferencia', 'Pagada: transferencia'], ['mercado_pago', 'Pagada: Mercado Pago'], ['efectivo', 'Pagada: efectivo de afuera de la caja'], ['cheque', 'Pagada: cheque'], ['otro', 'Pagada: otro'], ['nada', 'No anotar']].map(([v, t]) => el('option', { valor: v }, t)))
+    if (c.deuda) modo.value = 'deuda'
+    const vence = el('input', { type: 'date', valor: (c.deuda && c.deuda.vence) || sumarDias(c.documento.fecha || hoyISO(), 21) })
+    const campoVence = el('label', { clase: 'campo' }, 'Vence el', vence)
+    const verVence = () => { campoVence.style.display = modo.value === 'deuda' ? '' : 'none' }
+    modo.addEventListener('change', verVence)
+    verVence()
+    const boton = el('button', { clase: 'btn primario ancho grande', onclick: () => {
+      if (conPago && !modo.value) { toast('Elegí cómo va el pago', 'mal'); modo.focus(); return }
+      const m = modo.value
+      const pago = !conPago || m === 'nada' ? undefined : m === 'deuda' ? { modo: 'deuda', vence: vence.value } : { modo: 'pagado', medio: m, fecha: hoyISO() }
+      boton.disabled = true
+      cerrarHoja()
+      mandarOrden(suc, 'recepcion_cruce', Object.assign({}, datos, { recepcionId: c.recepcion.id, pago }), { texto: 'Costos de la boleta de ' + c.proveedor, alTerminar: () => refrescarSeccion() })
+    } }, icono('ok'), 'Poner los costos')
+    poner(zona,
+      el('div', { clase: 'aviso ' + (distintas.length || c.noLlego.length ? 'alerta' : 'ok') },
+        el('b', {}, c.proveedor + (c.documento.numero ? ' · N° ' + c.documento.numero : '') + ' · ' + plata(c.documento.total || c.suma)),
+        'Lo recibió ' + c.recepcion.quien + ' el ' + cuandoRecibida(c.recepcion.fecha) + '. ' + (c.iguales === 1 ? 'Coincide 1 producto' : 'Coinciden ' + c.iguales + ' productos') + ' en cantidad. El stock no se toca.'),
+      c.avisos.map((a) => el('div', { clase: 'aviso alerta' }, el('b', {}, 'Ojo'), a.texto)),
+      c.deMas ? el('div', { clase: 'aviso mal' }, el('b', {}, 'Te cobran ' + plata(c.deMas) + ' de más'), 'Es mercadería que está en la boleta y no se recibió.') : null,
+      bloque('Otra cantidad', distintas.map((x) => [x.descripcion, 'La boleta dice ' + unidades(x.cantidad) + ' y se recibieron ' + unidades(x.recibido), 'ambar'])),
+      bloque('En la boleta y no se recibió', c.noLlego.map((x) => [x.enElPapel || x.descripcion, unidades(x.cantidad) + (x.importe ? ' · ' + plata(x.importe) : ''), 'rojo'])),
+      bloque('Se recibió y no está en la boleta', c.noEstaba.map((x) => [x.descripcion, unidades(x.cantidad)])),
+      bloque('Cambian de costo', cambian.map((x) => [x.descripcion, plata(x.costoAntes) + ' → ' + plata(x.costoUnit) + (x.cambioBasis == null ? '' : ' (' + (x.cambioBasis > 0 ? '▲ ' : '▼ ') + String(Math.round(Math.abs(x.cambioBasis) / 10) / 10).replace('.', ',') + '%)'), x.cambioBasis > 0 ? 'ambar' : ''])),
+      bloque('Siguen sin costo', c.renglones.filter((x) => x.costoUnit == null).map((x) => [x.descripcion, 'La boleta no lo dice'])),
+      bloque('Reconocidos por el nombre: fijate que sean', c.renglones.filter((x) => x.como === 'nombre').map((x) => [x.descripcion, 'En el papel: ' + x.enElPapel])),
+      conPago ? el('div', { clase: 'tarjeta' }, el('label', { clase: 'campo' }, 'El pago', modo), campoVence) : el('p', { clase: 'sub', estilo: { whiteSpace: 'normal' } }, c.deuda && c.deuda.pagado ? 'El pago ya está anotado y queda como está.' : c.deudaSuelta ? 'Ya está en A pagar.' : 'No se puede anotar en A pagar: ese proveedor no está cargado. Cargalo primero en Proveedores, o seguí y anotalo después.'),
+      boton)
+  }
+  mandarOrden(suc, 'recepcion_cruce_ver', datos, {
+    callado: true,
+    silencioso: true,
+    texto: 'Comparar una boleta',
+    alTerminar: (r) => {
+      if (!zona.isConnected) return
+      const res = r.resultado || {}
+      if (r.estado === 'aplicada' && res.datos) pintar(res.datos)
+      else mal(res.error || 'La caja no respondió.')
+    }
+  })
+}
+
+// Lo que ya se recibio y espera su boleta (para el Inicio y Recibir).
+function hojaSinBoleta (suc, lista) {
+  abrirHoja({
+    titulo: 'Esperan la boleta · ' + nombreSucursal(suc),
+    completa: true,
+    cuerpo: el('div', {},
+      el('p', { clase: 'sub', estilo: { whiteSpace: 'normal' } }, 'Ya entraron al stock. ' + (conClaude() ? 'Pasale a Claude la foto de la boleta: la compara con lo que recibieron y pone todos los costos juntos.' : 'Los costos se cargan en la caja, en Recibir → Recepciones.')),
+      lista.map((r) => el('div', { clase: 'tarjeta' },
+        el('div', { clase: 'tarjeta-cab' }, el('b', {}, r.proveedorId ? r.proveedor : 'Recibió ' + r.quien), el('span', { clase: 'sub' }, cuandoRecibida(r.fecha))),
+        el('div', { clase: 'sub', estilo: { whiteSpace: 'normal', margin: '4px 0 8px' } }, r.lineas.slice(0, 6).map((l) => unidades(l.cantidad) + ' ' + l.descripcion).join(' · ') + (r.lineas.length > 6 ? ' y ' + (r.lineas.length - 6) + ' más' : '')),
+        conClaude() ? el('button', { clase: 'btn ancho', onclick: () => preguntarAClaude(pedirCruce(r, suc)) }, icono('claude'), 'Pasarle la boleta a Claude') : null)))
+  })
+}
+const pedirCruce = (r, suc) => 'te paso la foto de la boleta de la mercadería que recibió ' + r.quien + ' el ' + cuandoRecibida(r.fecha) + ' en ' + nombreSucursal(suc) + ' (recepción ' + r.id + '). Cruzala con lo recibido y mostrame solo lo que no coincide.'
+
+// Las de los ultimos dias, de todas las sucursales. Las que ya tienen su boleta
+// esperando en Recibir no van: se avisan ahi.
+const DIAS_AVISO_BOLETA = 10
+async function sinBoletaPorSucursal () {
+  if (S.rol !== 'duenio') return []
+  const datos = await leerDatos('recepciones_sin_boleta').catch(() => ({}))
+  const conPapel = new Set((await boletasParaRevisar()).flatMap((x) => x.boletas).map((b) => b.coincide && b.coincide.recepcionId))
+  const desde = new Date(Date.now() - DIAS_AVISO_BOLETA * 86400000).toISOString()
+  return S.sucursales.map((x) => ({ id: x.id, nombre: x.nombre, lista: (datosDe(datos, x.id) || []).filter((r) => r.fecha >= desde && !conPapel.has(r.id)) })).filter((x) => x.lista.length)
+}
+
 // --- HISTORIAL DE LO RECIBIDO (solo el dueño) ---------------------------------------
 //
 // Lo mismo que Recibir → Recepciones en la caja: cada recepcion con quien la
 // hizo, cuando, el proveedor, lo que entro y lo que costo. Las recepciones no
 // suben a la nube: se le piden a la caja (orden 'recepciones_historial').
+
+// En que no coincidio la boleta con lo recibido.
+function avisoBoletaPuesta (b) {
+  const t = [
+    ...(b.diferencias || []).map((x) => x.descripcion + ': la boleta dice ' + unidades(x.boleta) + ' y se recibieron ' + unidades(x.recibido)),
+    ...(b.noLlego || []).map((x) => x.descripcion + ': cobran ' + unidades(x.cantidad) + ' y no se recibió'),
+    ...(b.noEstaba || []).map((x) => x.descripcion + ': se recibió y no está en la boleta')
+  ]
+  return el('div', { clase: 'aviso ' + (t.length ? 'alerta' : 'ok') }, el('b', {}, t.length ? 'La boleta no coincide en todo' + (b.deMas ? ': cobran ' + plata(b.deMas) + ' de más' : '') : 'La boleta coincide con lo recibido'), t.slice(0, 15).map((x) => el('div', {}, x)), t.length > 15 ? el('div', {}, 'y ' + (t.length - 15) + ' más') : null)
+}
 
 function hojaHistorialRecepciones (suc) {
   const est = { dias: 30, texto: '', anuladas: false, datos: null, pedido: null }
@@ -676,6 +778,8 @@ function hojaHistorialRecepciones (suc) {
         el('div', { clase: 'cuerpo' }, el('b', { estilo: { whiteSpace: 'normal' } }, desc), el('div', { clase: 'sub' }, costo == null ? 'sin costo' : plata(costo) + ' c/u')),
         el('div', { estilo: { textAlign: 'right', whiteSpace: 'nowrap' } }, el('b', {}, unidades(cant)), costo == null ? null : el('div', { clase: 'sub' }, plata(Math.round(cant * costo / 1000)))))))),
       r.obs ? el('p', { clase: 'sub', estilo: { whiteSpace: 'normal' } }, 'Observaciones: ' + r.obs) : null,
+      r.bo ? avisoBoletaPuesta(r.bo) : null,
+      r.sc && !r.bo && !r.an && conClaude() ? el('button', { clase: 'btn ancho', estilo: { margin: '8px 0' }, onclick: () => preguntarAClaude(pedirCruce({ quien: r.u, fecha: r.f, id: r.id }, suc)) }, icono('claude'), 'Pasarle la boleta a Claude') : null,
       el('p', { clase: 'sub', estilo: { whiteSpace: 'normal' } }, textoPago(r.de)),
       el('p', { clase: 'sub', estilo: { whiteSpace: 'normal' } }, 'Para corregirla o anularla: en la caja, Recibir → Recepciones.'))
   })
@@ -697,10 +801,11 @@ function hojaHistorialRecepciones (suc) {
           el('b', { clase: r.sp ? 'ambar' : '' }, r.p),
           r.an ? el('span', { clase: 'chip mal', estilo: { marginLeft: '6px' } }, r.an.corregida ? 'Corregida' : 'Anulada') : null,
           r.cor ? el('span', { clase: 'chip', estilo: { marginLeft: '6px' } }, 'Corrección') : null,
+          r.bo && r.bo.deMas ? el('span', { clase: 'chip mal', estilo: { marginLeft: '6px' } }, 'cobran de más') : null,
           el('div', { clase: 'sub' }, fechaHora(r.f) + ' · ' + r.u),
           el('div', { clase: 'sub' }, [r.n ? 'N° ' + r.n : null, r.l.length + (r.l.length === 1 ? ' producto' : ' productos'), unidades(r.un) + ' u.'].filter(Boolean).join(' · '))),
         el('div', { estilo: { textAlign: 'right', whiteSpace: 'nowrap' } },
-          r.sc && !r.t ? el('span', { clase: 'chip alerta' }, 'sin costos') : el('b', {}, plata(r.t || 0)),
+          r.sc && !r.t ? el('span', { clase: 'chip alerta' }, 'falta la boleta') : el('b', {}, plata(r.t || 0)),
           r.de ? el('div', { clase: 'sub' + (r.de.importe - (r.de.pagado || 0) > 0 ? ' ambar' : '') }, r.de.importe - (r.de.pagado || 0) > 0 ? 'a pagar' : 'pagada') : null))))) : el('p', { clase: 'sub' }, 'Ninguna recepción en este período.'))
   }
 

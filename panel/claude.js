@@ -15,7 +15,7 @@ const conClaude = () => !ESPACIO && S.rol === 'duenio'
 // --- lo mandado desde otros lados ------------------------------------------------
 
 // Consultas y cosas que van solas entre las cajas: no son "algo que mande".
-const ORDENES_SIN_MOSTRAR = ['ventas_dia', 'movimientos_producto', 'reporte', 'recepciones_historial', 'cuenta_detalle',
+const ORDENES_SIN_MOSTRAR = ['ventas_dia', 'movimientos_producto', 'reporte', 'recepciones_historial', 'recepcion_cruce_ver', 'cuenta_detalle',
   'cierre_semana_previsualizar', 'cierre_semana_mercadopago', 'cierre_mes_previsualizar',
   'catalogo_sync', 'combos_sync', 'transferencia_entrada', 'pase_pedido', 'tienda_pedido']
 // Nunca 'datos' entero: trae fotos y puede traer un PIN.
@@ -166,17 +166,19 @@ const preguntasDelDia = () => [
   '¿Cómo vienen las ventas de hoy en las sucursales, comparadas con la semana pasada?',
   '¿Qué tendría que resolver hoy en el negocio?',
   '¿Qué productos subieron de costo y todavía no les cambié el precio?',
-  'Te paso la foto de una boleta para cargarla.'
+  'Te paso la foto de una boleta: cruzala con lo que recibieron y mostrame lo que no coincide.'
 ]
 
 // --- la pantalla Claude --------------------------------------------------------------------
 
 const PUEDE_HACER = [
   ['Mirar', 'ventas, caja, stock, clientes, pagos, reportes, personal y qué entró y salió de cada producto'],
-  ['Boletas', 'leer la foto y dejarla en Recibir para que la revises'],
-  ['Productos', 'crear, cambiar precios, hacer aumentos y ajustar stock'],
+  ['Boletas', 'leer la foto, compararla con lo que recibieron y poner todos los costos juntos; si todavía no llegó, la deja en Recibir'],
+  ['Productos', 'crear, cambiar uno o muchos juntos, hacer aumentos, promos y combos'],
+  ['Mercadería', 'ajustar stock, cargar conteos y vencimientos y mandar pases a la otra sucursal'],
   ['Pedidos', 'armar el pedido a un proveedor y el texto para mandarlo'],
   ['Cuentas', 'anotar gastos, pagos a proveedores y pagos de clientes (no mueve plata)'],
+  ['Clientes', 'cargarlos, pasarte el resumen de cuenta, anotar encargos y armar presupuestos mayoristas'],
   ['Tienda online', 'ver pedidos, ocultar productos y cambiar horarios']
 ]
 const direccionConector = () => 'https://' + S.proyecto + '.supabase.co/functions/v1/claude'
@@ -214,7 +216,7 @@ async function secClaude () {
 const alertaBoletas = (x) => el('button', { clase: 'alerta-fila info', estilo: { marginBottom: '12px', width: '100%', textAlign: 'left', color: 'inherit', font: 'inherit' }, onclick: () => abrirBoletas(x) },
   el('span', { clase: 'ico' }, icono('recibir')), el('div', { clase: 'txt' }, el('b', {}, textoBoletas(x)), el('span', { clase: 'sub' }, subBoletas(x))), icono('flecha'))
 const textoBoletas = (x) => x.boletas.length === 1 ? 'Una boleta para revisar' : x.boletas.length + ' boletas para revisar'
-const subBoletas = (x) => x.nombre + ' · no suman stock hasta que las cargues'
+const subBoletas = (x) => x.nombre + (x.boletas.every((b) => b.coincide) ? ' · ya las recibieron: faltan los costos' : ' · no suman stock hasta que las cargues')
 
 // Una orden que no salio de este celular (de Claude o de otro).
 function filaDeLaNube (o) {

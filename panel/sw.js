@@ -8,8 +8,8 @@
 // comparten dominio): al actualizarse, cada una borra solo los suyos.
 const ESPACIO = /\/paneles\//.test(self.registration.scope) ? new URL(self.registration.scope).pathname : ''
 const PREFIJO = ESPACIO ? 'cliente|' + ESPACIO + '|v' : 'bs-panel-v'
-const VERSION = PREFIJO + '13-46'
-const APP = ['./', 'index.html', 'estilos.css?v=13.46', 'app.js?v=13.46', 'lector.js?v=13.46', 'productos.js?v=13.46', 'perdidas.js?v=13.46', 'negocio.js?v=13.46', 'promociones.js?v=13.46', 'local.js?v=13.46', 'otros.js?v=13.46', 'claude.js?v=13.46', 'personal.js?v=13.46', 'configuracion.js?v=13.46', 'cierres.js?v=13.46', 'mayorista-calculo.js?v=13.46', 'mayorista.js?v=13.46', 'metricas-calculo.js?v=13.46', 'metricas.js?v=13.46', 'personal-calculo.js?v=13.46', 'manifest.webmanifest', 'icono-192.png', 'icono-512.png']
+const VERSION = PREFIJO + '13-47'
+const APP = ['./', 'index.html', 'estilos.css?v=13.47', 'app.js?v=13.47', 'lector.js?v=13.47', 'productos.js?v=13.47', 'perdidas.js?v=13.47', 'negocio.js?v=13.47', 'promociones.js?v=13.47', 'local.js?v=13.47', 'otros.js?v=13.47', 'claude.js?v=13.47', 'personal.js?v=13.47', 'configuracion.js?v=13.47', 'cierres.js?v=13.47', 'mayorista-calculo.js?v=13.47', 'mayorista.js?v=13.47', 'metricas-calculo.js?v=13.47', 'metricas.js?v=13.47', 'personal-calculo.js?v=13.47', 'manifest.webmanifest', 'icono-192.png', 'icono-512.png']
 // Las librerias van en un cache aparte que no se borra al actualizar la app:
 // el lector de codigos del iPhone (ZXing) se bajaba la primera vez y despues
 // de cada version nueva se perdia, y sin internet la camara no leia.
