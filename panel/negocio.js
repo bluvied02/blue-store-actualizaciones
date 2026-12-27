@@ -528,7 +528,8 @@ function hojaCliente (c) {
         c.puntos ? el('div', { clase: 'sub' }, 'Tiene ' + c.puntos + ' puntos para usar') : null),
       el('div', { clase: 'acciones-grandes' },
         el('button', { clase: 'btn primario grande', onclick: () => hojaPagoCliente(c, suc) }, icono('gastos'), 'Registrar pago'),
-        el('button', { clase: 'btn grande', onclick: () => hojaDeudaCliente(c, suc) }, icono('sumar'), 'Nueva deuda')),
+        el('button', { clase: 'btn grande', onclick: () => hojaDeudaCliente(c, suc) }, icono('sumar'), 'Nueva deuda'),
+        botonClaude(c.nombre, preguntasDeCliente(c, suc))),
       el('div', { clase: 'dato-grande' },
         el('div', {}, el('div', { clase: 'r' }, 'Compró a cuenta'), el('div', { clase: 'v' }, plata(c.comprado))),
         el('div', {}, el('div', { clase: 'r' }, 'Última compra'), el('div', { clase: 'v', estilo: { fontSize: '14px' } }, c.ultimaCompra ? fechaCorta(isoLocal(new Date(c.ultimaCompra))) : '—')),
@@ -1354,20 +1355,20 @@ function itemAuditoria (x) {
     el('div', { clase: 'cuerpo' },
       el('b', {}, (x.descripcion ? x.descripcion + ' · ' : '') + nombre),
       el('div', { clase: 'sub', estilo: { whiteSpace: 'normal' } }, detalle),
-      el('div', { clase: 'sub' }, (x.usuario || '—') + ' · ' + fechaHora(x.ts) + (desdeCel ? ' · desde el celular' : '') + (desdeSuc ? ' · desde ' + desdeSuc : ''))))
+      el('div', { clase: 'sub' }, (x.usuario || '—') + ' · ' + fechaHora(x.ts) + (desdeCel ? (/ · Claude$/.test(x.origen) ? ' · por Claude' : ' · desde el celular') : '') + (desdeSuc ? ' · desde ' + desdeSuc : ''))))
 }
 
 async function secHistorial () {
   if (!S.sucursal) return pintarSeccion('historial', cabecera('Historial'), el('div', { clase: 'tarjeta' }, vacio('Todavía no hay sucursales conectadas.', 'historial')))
   const lista = datosDe(await leerDatos('auditoria')) || []
   const E = S.aud = Object.assign({ filtro: '', busca: '' }, S.aud || {})
-  const filtros = [['', 'Todo'], ['precio', 'Precios'], ['costo', 'Costos'], ['stock', 'Stock'], ['anulacion', 'Anulaciones'], ['producto_nuevo', 'Productos nuevos'], ['cuenta_ajuste', 'Cuentas'], ['celular', 'Desde el celular']]
+  const filtros = [['', 'Todo'], ['precio', 'Precios'], ['costo', 'Costos'], ['stock', 'Stock'], ['anulacion', 'Anulaciones'], ['producto_nuevo', 'Productos nuevos'], ['cuenta_ajuste', 'Cuentas'], ['celular', 'Desde el celular']].concat(conClaude() ? [['claude', 'Por Claude']] : [])
   const zona = el('div', {})
   const busca = el('input', { type: 'search', placeholder: 'Producto, persona o motivo…', valor: E.busca })
   const barra = el('div', { clase: 'filtros' })
   const pintar = () => {
     poner(barra, filtros.map(([id, t]) => el('button', { clase: 'filtro' + (E.filtro === id ? ' activo' : ''), onclick: () => { E.filtro = id; pintar() } }, t)))
-    const filas = lista.filter((x) => (!E.filtro || (E.filtro === 'celular' ? /celular/.test(x.origen || '') : x.tipo === E.filtro)) && (!E.busca || coincide((x.descripcion || '') + ' ' + (x.usuario || '') + ' ' + (x.motivo || '') + ' ' + (x.numero || ''), E.busca)))
+    const filas = lista.filter((x) => (!E.filtro || (E.filtro === 'celular' ? /celular/.test(x.origen || '') : E.filtro === 'claude' ? / · Claude$/.test(x.origen || '') : x.tipo === E.filtro)) && (!E.busca || coincide((x.descripcion || '') + ' ' + (x.usuario || '') + ' ' + (x.motivo || '') + ' ' + (x.numero || ''), E.busca)))
     let dia = ''
     const bloques = []
     let actual = null

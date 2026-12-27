@@ -38,7 +38,7 @@ async function secPersonal () {
   const E = S.per = Object.assign({ vista: 'empleados', mes: hoyISO().slice(0, 7) }, S.per || {})
   if (E.vista === 'horas') E.vista = 'empleados'
   const pestanas = el('div', { clase: 'seg ancho', estilo: { marginBottom: '10px' } }, [['empleados', 'Empleados'], ['hoy', 'Hoy'], ['sueldos', 'Mes'], ['horarios', 'Horarios']].map(([id, t]) => el('button', { clase: E.vista === id ? 'activo' : '', onclick: () => { E.vista = id; render() } }, t)))
-  const cuerpo = E.vista === 'sueldos' ? await vistaSueldos(E) : E.vista === 'horarios' ? await vistaHorarios() : E.vista === 'hoy' ? await vistaHoy() : await vistaEmpleados(E)
+  const cuerpo = E.vista === 'sueldos' ? await vistaSueldos(E) : E.vista === 'horarios' ? await vistaHorarios(E) : E.vista === 'hoy' ? await vistaHoy() : await vistaEmpleados(E)
   const sub = E.vista === 'empleados' || E.vista === 'hoy' ? 'Todas las sucursales' : nombreSucursal(S.sucursal) + ' · cambiá la sucursal arriba'
   pintarSeccion('personal',
     cabecera('Personal', sub, el('button', { clase: 'btn', onclick: () => hojaCelularEmpleado() }, 'Celular'), el('button', { clase: 'btn', onclick: () => hojaTurno({ sucursalId: S.sucursal }) }, icono('sumar'), 'Día a mano')),
@@ -113,27 +113,29 @@ async function vistaEmpleados (E) {
   const selector = selectorPeriodo(E, per, render)
   if (!sucs.length) return el('div', {}, selector, el('div', { clase: 'tarjeta' }, vacio('La caja todavía no subió el personal día por día. Aparece cuando se actualiza a la versión nueva.', 'clientes')))
   const hasta = per.hasta < hoyISO() ? per.hasta : hoyISO()
-  let totalSaldo = 0; let totalMin = 0; let totalFaltas = 0; let trabajando = 0
+  let totalSaldo = 0; let totalMin = 0; let totalFaltas = 0; let trabajando = 0; let totalDichas = 0; let totalDif = 0
   const grupos = sucs.map((s) => {
     const filas = s.empleados.lista.map((u) => {
       const liq = PersonalCalculo.liquidar(Object.assign({}, s.datos, { usuarioId: u.usuarioId, desde: per.desde, hasta }))
-      return { u, liq }
-    }).filter(({ u, liq }) => u.tieneHorario || liq.minutos || liq.movimientos.length || liq.faltantes.length || u.trabajandoDesde)
-    for (const { u, liq } of filas) { totalSaldo += Math.max(0, liq.saldo); totalMin += liq.minutos; totalFaltas += liq.faltas; if (u.trabajandoDesde) trabajando++ }
+      const comp = PersonalCalculo.comparar({ dias: s.datos.dias, usuarioId: u.usuarioId, desde: per.desde, hasta })
+      return { u, liq, comp }
+    }).filter(({ u, liq, comp }) => u.tieneHorario || comp.dichas || liq.minutos || liq.movimientos.length || liq.faltantes.length || u.trabajandoDesde)
+    for (const { u, liq, comp } of filas) { totalDichas += comp.dichas; totalDif += comp.diferencia; totalSaldo += Math.max(0, liq.saldo); totalMin += liq.minutos; totalFaltas += liq.faltas; if (u.trabajandoDesde) trabajando++ }
     return { s, filas }
   })
-  const item = (s, { u, liq }) => el('div', { clase: 'item tocable', onclick: () => abrirEmpleado(s.sucursalId, u.usuarioId) },
+  const item = (s, { u, liq, comp }) => el('div', { clase: 'item tocable', onclick: () => abrirEmpleado(s.sucursalId, u.usuarioId) },
     el('div', { clase: 'avatar' }, (u.nombre || '?').slice(0, 1).toUpperCase()),
     el('div', { clase: 'cuerpo' },
       el('b', {}, u.nombre, u.trabajandoDesde ? el('span', { clase: 'chip ok', estilo: { marginLeft: '6px' } }, 'trabajando') : null),
       el('div', { clase: 'sub' }, [liq.dias + (liq.dias === 1 ? ' día' : ' días'), horasCorto(liq.minutos), liq.faltas ? liq.faltas + (liq.faltas === 1 ? ' falta' : ' faltas') : '', liq.tardes ? liq.tardes + ' tarde' : '', liq.sinSalida ? liq.sinSalida + ' sin salida' : ''].filter(Boolean).join(' · ')),
+      comp.dichas ? el('div', { clase: 'sub' }, 'Le dijiste ' + horasCorto(comp.dichas) + ' · ', el('span', { clase: comp.diferencia < -15 ? 'rojo' : comp.diferencia > 15 ? 'ambar' : '' }, PersonalCalculo.textoDiferencia(comp.diferencia))) : null,
       liq.faltante ? el('div', { clase: 'sub rojo' }, 'Faltante de caja ' + plata(liq.faltante)) : null),
     el('div', { clase: 'fin' }, el('b', { clase: 'num ' + (liq.saldo > 0 ? 'rojo' : '') }, plata(liq.saldo)), el('div', { clase: 'sub' }, liq.saldo > 0 ? 'a pagar' : liq.pagado ? 'pagado' : 'saldo')))
   return el('div', {},
     selector,
     el('div', { clase: 'kpis' },
       kpi('A pagar en el período', plata(totalSaldo), 'lo que falta pagarles', { clase: 'principal' }),
-      kpi('Horas', horasCorto(totalMin), trabajando ? trabajando + ' trabajando ahora' : 'nadie trabajando ahora'),
+      kpi('Horas', horasCorto(totalMin), totalDichas ? 'les dijiste ' + horasCorto(totalDichas) + ' (' + PersonalCalculo.textoDiferencia(totalDif) + ')' : trabajando ? trabajando + ' trabajando ahora' : 'nadie trabajando ahora'),
       kpi('Faltas', String(totalFaltas), 'días con horario sin venir', { clase: totalFaltas ? 'mal' : '' })),
     grupos.map(({ s, filas }) => [
       sucs.length > 1 ? el('h3', {}, s.nombre) : null,
@@ -212,6 +214,7 @@ async function secEmpleado () {
   const s = (await datosPersonal(per.desde, per.hasta)).find((x) => x.sucursalId === sel.sucursalId)
   if (!s) return pintarSeccion('empleado', cabecera(u.nombre, '', volver), el('div', { clase: 'tarjeta' }, vacio('La caja todavía no subió el personal día por día.', 'clientes')))
   const liq = PersonalCalculo.liquidar(Object.assign({}, s.datos, { usuarioId: u.usuarioId, desde: per.desde, hasta }))
+  const comp = PersonalCalculo.comparar({ dias: s.datos.dias, usuarioId: u.usuarioId, desde: per.desde, hasta })
   const ctx = { sucursalId: sel.sucursalId, u, per, liq, datos: s.datos, tipos: s.empleados.tipos || {}, marcas: s.empleados.marcas || {} }
   const editar = !!E.editar
   const botonEditar = el('button', { clase: 'btn' + (editar ? ' primario' : ''), onclick: () => { E.editar = !editar; render() } }, icono(editar ? 'ok' : 'editar'), editar ? 'Listo' : 'Editar')
@@ -254,6 +257,14 @@ async function secEmpleado () {
       kpi('Saldo a pagar', plata(liq.saldo), 'le corresponde ' + plata(liq.aCobrar), { clase: 'principal ' + (liq.saldo > 0 ? 'mal' : '') }),
       kpi('Horas', horasCorto(liq.minutos), liq.dias + (liq.dias === 1 ? ' día trabajado' : ' días trabajados')),
       kpi('Faltas', String(liq.faltas), [liq.tardes ? liq.tardes + ' tarde' : '', cajasDe(ctx).length ? cajasDe(ctx).length + ' cajas' : '', liq.faltante ? 'faltó ' + plata(liq.faltante) : ''].filter(Boolean).join(' · ') || 'sin llegadas tarde', { clase: liq.faltas || liq.faltante ? 'mal' : '' })),
+    comp.dichas || comp.fueraDeHorario ? el('div', { clase: 'tarjeta' },
+      el('h2', {}, 'Lo que le dijiste y lo que trabajó'),
+      fila('Horas que le dijiste', horasCorto(comp.dichas)),
+      fila('Horas que trabajó', horasCorto(comp.trabajadas)),
+      fila('De más', comp.deMas ? horasCorto(comp.deMas) : '—', comp.deMas > 15 ? 'ambar' : ''),
+      fila('De menos', comp.deMenos ? horasCorto(comp.deMenos) : '—', comp.deMenos > 15 ? 'rojo' : ''),
+      comp.justificadas ? fila('Francos y justificadas (no cuentan)', horasCorto(comp.justificadas)) : null,
+      comp.enCurso ? el('p', { clase: 'sub' }, 'El turno que está haciendo ahora cuenta cuando termine.') : null) : null,
     avisoPago, fiado,
     (liq.sinSalida || liq.aMano || liq.corregidos) ? el('div', { clase: 'aviso alerta', estilo: { marginBottom: '10px' } }, 'Para revisar: ' + [liq.sinSalida ? liq.sinSalida + ' sin fichar la salida' : '', liq.aMano ? liq.aMano + ' cargados a mano' : '', liq.corregidos ? liq.corregidos + ' corregidos' : ''].filter(Boolean).join(' · ') + '.') : null,
     cuenta,
@@ -516,9 +527,13 @@ async function compartirResumen (ctx) {
   r.push('Le corresponde: ' + plata(liq.aCobrar))
   if (liq.pagado) r.push('Ya pagado: ' + plata(liq.pagado))
   r.push('Saldo: ' + plata(liq.saldo))
-  const texto = r.join('\n')
-  try { if (navigator.share) { await navigator.share({ title: u.nombre, text: texto }); return } } catch (err) { if (err && err.name === 'AbortError') return }
-  try { await navigator.clipboard.writeText(texto); toast('Resumen copiado: pegalo en WhatsApp') } catch (err) { abrirHoja({ titulo: 'Resumen', cuerpo: el('textarea', { valor: texto, estilo: { width: '100%', minHeight: '300px' } }) }) }
+  await compartirTexto(u.nombre, r.join('\n'))
+}
+
+// Con el compartir del teléfono; si no se puede, lo copia, y si no, lo muestra.
+async function compartirTexto (titulo, texto) {
+  try { if (navigator.share) { await navigator.share({ title: titulo, text: texto }); return } } catch (err) { if (err && err.name === 'AbortError') return }
+  try { await navigator.clipboard.writeText(texto); toast('Copiado: pegalo en WhatsApp') } catch (err) { abrirHoja({ titulo, cuerpo: el('textarea', { valor: texto, estilo: { width: '100%', minHeight: '300px' } }) }) }
 }
 
 // --- HOY: quién está trabajando en cada sucursal --------------------------------------------
@@ -626,7 +641,146 @@ function hojaMovimientoSueldo (liq, x, tipo) {
 
 // --- HORARIOS -----------------------------------------------------------------------------
 
-async function vistaHorarios () {
+// Por semana (el turno de cada fecha) o el horario fijo. Con una caja vieja,
+// que todavía no sube la planilla, queda solo el fijo.
+async function vistaHorarios (E) {
+  const semanas = datosDe(await leerDatos('personal_semanas').catch(() => ({})))
+  if (!semanas) return vistaHorarioFijo()
+  const modo = E.horarios === 'fijo' ? 'fijo' : 'semana'
+  const boton = (id, t) => el('button', { clase: modo === id ? 'activo' : '', onclick: () => { E.horarios = id; render() } }, t)
+  return el('div', {},
+    el('div', { clase: 'seg ancho', estilo: { marginBottom: '10px' } }, boton('semana', 'Por semana'), boton('fijo', 'Horario fijo')),
+    modo === 'fijo' ? await vistaHorarioFijo() : await vistaSemana(E, semanas))
+}
+
+const mostrarTurno = (t) => (t ? t.desde + ' a ' + t.hasta : 'franco')
+
+async function vistaSemana (E, d) {
+  const C = PersonalCalculo
+  const actual = C.lunesDe(hoyISO())
+  const i = Math.max(0, d.semanas.findIndex((s) => s.lunes === (E.semana || actual)))
+  const s = d.semanas[i]
+  const fechas = C.semanaDe(s.lunes)
+  // Lo que trabajó cada uno en los días que ya pasaron.
+  const real = s.lunes <= hoyISO() ? (await datosPersonal(s.lunes, fechas[6])).find((x) => x.sucursalId === S.sucursal) : null
+  const mover = (n) => { E.semana = d.semanas[i + n].lunes; render() }
+  const titulo = ddmm(fechas[0]) + ' al ' + ddmm(fechas[6])
+  const conHoras = s.lista.filter((u) => u.dias.some((x) => x.turno))
+  const mandar = (cambios, texto) => mandarOrden(S.sucursal, 'turnos_guardar', { cambios }, { texto, alTerminar: refrescarSeccion })
+
+  const copiarAnterior = () => {
+    const ant = d.semanas[i - 1]
+    const cambios = []
+    for (const u of s.lista) {
+      const a = ant.lista.find((x) => x.usuarioId === u.usuarioId)
+      if (a) u.dias.forEach((x, n) => { if (C.textoTurno(x.turno) !== C.textoTurno(a.dias[n].turno)) cambios.push(cambioDe(u.usuarioId, x.dia, a.dias[n].turno)) })
+    }
+    if (!cambios.length) return toast('Ya está igual que la semana anterior')
+    abrirHoja({
+      titulo: 'Copiar la semana anterior',
+      cuerpo: el('p', {}, 'La semana del ' + titulo + ' queda con los mismos horarios que la del ' + ddmm(ant.lunes) + '. Cambian ' + cambios.length + (cambios.length === 1 ? ' turno.' : ' turnos.')),
+      botones: [{ texto: 'Copiar', primario: true, alTocar: () => { cerrarHoja(); mandar(cambios, 'Copiar la semana') } }]
+    })
+  }
+  const compartir = () => compartirTexto('Horarios', C.textoSemana(conHoras.map((u) => ({ nombre: u.nombre, dias: u.dias.map((x) => ({ dia: x.dia, turno: x.marca ? null : x.turno })) })), 'Horarios del ' + titulo))
+
+  const item = (u) => {
+    const c = real && C.comparar({ dias: real.datos.dias, usuarioId: u.usuarioId, desde: s.lunes, hasta: fechas[6] })
+    const hay = c && (c.dichas || c.trabajadas)
+    return el('div', { clase: 'item tocable', onclick: () => hojaSemana(u, titulo, mandar) },
+      el('div', { clase: 'cuerpo' },
+        el('b', {}, u.nombre),
+        el('div', { clase: 'chips', estilo: { marginTop: '4px' } }, u.dias.map((x) => (x.turno || x.puntual || x.marca) ? el('span', { clase: 'chip' + (x.marca || !x.turno ? ' alerta' : x.puntual ? ' info' : '') }, DIA_SEM_CORTO[diaSem(x.dia)] + ' ' + (x.marca || !x.turno ? 'franco' : C.textoTurno(x.turno))) : null)),
+        !u.dias.some((x) => x.turno || x.puntual) ? el('div', { clase: 'sub' }, 'Sin horario esta semana') : null,
+        hay ? el('div', { clase: 'sub', estilo: { marginTop: '4px' } }, 'Trabajó ' + C.textoHoras(c.trabajadas) + ' de ' + C.textoHoras(c.dichas) + ' que le dijiste') : null),
+      el('div', { clase: 'fin' }, el('b', { clase: 'num' }, C.textoHoras(u.minutos)),
+        hay ? el('div', { clase: 'sub ' + (c.diferencia < -15 ? 'rojo' : c.diferencia > 15 ? 'ambar' : '') }, C.textoDiferencia(c.diferencia)) : null))
+  }
+  return el('div', {},
+    el('div', { clase: 'fila', estilo: { marginBottom: '10px' } },
+      el('button', { clase: 'btn', disabled: i === 0, 'aria-label': 'Semana anterior', onclick: () => mover(-1) }, '‹'),
+      el('b', {}, (s.lunes === actual ? 'Esta semana · ' : '') + titulo),
+      el('button', { clase: 'btn', disabled: i === d.semanas.length - 1, 'aria-label': 'Semana siguiente', onclick: () => mover(1) }, '›')),
+    el('div', { clase: 'chips', estilo: { marginBottom: '10px' } },
+      el('button', { clase: 'btn primario', onclick: () => hojaPonerVarios(s, mandar) }, 'Poner a varios'),
+      i > 0 ? el('button', { clase: 'btn', onclick: copiarAnterior }, 'Copiar la anterior') : null,
+      conHoras.length ? el('button', { clase: 'btn', onclick: compartir }, 'Mandar por WhatsApp') : null),
+    el('div', { clase: 'tarjeta sin-relleno' }, el('div', { clase: 'lista' }, s.lista.map(item))),
+    el('p', { clase: 'sub' }, 'Tocá un empleado para cambiarle los turnos de esta semana: vale solo para esas fechas (en azul) y manda sobre el horario fijo. La diferencia compara solo los días que ya pasaron.'))
+}
+
+const cambioDe = (usuarioId, dia, t) => (t ? { usuarioId, dia, desde: t.desde, hasta: t.hasta } : { usuarioId, dia, libre: true })
+
+// Los dos campos de un turno: los dos vacíos es franco.
+function camposTurno (t) {
+  const desde = el('input', { type: 'time', valor: t ? t.desde : '' })
+  const hasta = el('input', { type: 'time', valor: t ? t.hasta : '' })
+  return {
+    desde,
+    hasta,
+    leer () {
+      if (!desde.value && !hasta.value) return { ok: true, turno: null }
+      if (!desde.value || !hasta.value) return { ok: false, error: 'completá la entrada y la salida' }
+      if (desde.value === hasta.value) return { ok: false, error: 'la entrada y la salida no pueden ser la misma hora' }
+      return { ok: true, turno: { desde: desde.value, hasta: hasta.value } }
+    }
+  }
+}
+
+function hojaSemana (u, titulo, mandar) {
+  const C = PersonalCalculo
+  const filas = u.dias.map((x) => ({ x, campos: camposTurno(x.turno) }))
+  const alFijo = () => { for (const { x, campos } of filas) { campos.desde.value = x.fijo ? x.fijo.desde : ''; campos.hasta.value = x.fijo ? x.fijo.hasta : '' } }
+  abrirHoja({
+    titulo: u.nombre + ' · ' + titulo,
+    completa: true,
+    cuerpo: el('div', {},
+      filas.map(({ x, campos }) => el('div', { clase: 'dos' },
+        el('label', { clase: 'campo' }, DIA_SEM_CORTO[diaSem(x.dia)] + ' ' + ddmm(x.dia) + ' · entra', campos.desde),
+        el('label', { clase: 'campo' }, 'sale' + (x.puntual ? ' (fijo: ' + mostrarTurno(x.fijo) + ')' : ''), campos.hasta))),
+      el('p', { clase: 'sub' }, 'Dejá vacío el día que no viene. Un turno que termina a la madrugada va en el día en que empieza.'),
+      el('button', { clase: 'btn', onclick: alFijo }, 'Poner su horario fijo')),
+    botones: [{ texto: 'Guardar', primario: true, alTocar: () => {
+      const cambios = []
+      for (const { x, campos } of filas) {
+        const t = campos.leer()
+        if (!t.ok) return toast(DIA_SEM_CORTO[diaSem(x.dia)] + ': ' + t.error, 'mal')
+        if (C.textoTurno(t.turno) !== C.textoTurno(x.turno)) cambios.push(cambioDe(u.usuarioId, x.dia, t.turno))
+      }
+      cerrarHoja()
+      if (cambios.length) mandar(cambios, 'Horario de ' + u.nombre)
+    } }]
+  })
+}
+
+function hojaPonerVarios (s, mandar) {
+  const tilde = (texto, valor) => { const c = el('input', { type: 'checkbox' }); return { c, valor, nodo: el('label', { clase: 'fila', estilo: { justifyContent: 'flex-start', gap: '10px', padding: '6px 0' } }, c, texto) } }
+  const gente = s.lista.map((u) => tilde(u.nombre, u.usuarioId))
+  const dias = PersonalCalculo.semanaDe(s.lunes).map((d) => tilde(PersonalCalculo.NOMBRE_DIA[diaSem(d)] + ' ' + ddmm(d), d))
+  const campos = camposTurno(null)
+  const grupo = (titulo, lista) => el('div', {}, el('b', {}, titulo), ' ',
+    el('button', { clase: 'btn chico', onclick: () => { const v = !lista.every((x) => x.c.checked); for (const x of lista) x.c.checked = v } }, 'Todos'),
+    lista.map((x) => x.nodo))
+  abrirHoja({
+    titulo: 'Poner el mismo horario a varios',
+    completa: true,
+    cuerpo: el('div', {},
+      el('div', { clase: 'dos' }, grupo('Empleados', gente), grupo('Días', dias)),
+      el('div', { clase: 'dos', estilo: { marginTop: '12px' } }, el('label', { clase: 'campo' }, 'Entra', campos.desde), el('label', { clase: 'campo' }, 'Sale', campos.hasta)),
+      el('p', { clase: 'sub' }, 'Con las dos horas vacías, esos días quedan franco.')),
+    botones: [{ texto: 'Guardar', primario: true, alTocar: () => {
+      const t = campos.leer()
+      if (!t.ok) return toast('Horario: ' + t.error, 'mal')
+      const cambios = []
+      for (const g of gente) if (g.c.checked) for (const d of dias) if (d.c.checked) cambios.push(cambioDe(g.valor, d.valor, t.turno))
+      if (!cambios.length) return toast('Elegí los empleados y los días', 'mal')
+      cerrarHoja()
+      mandar(cambios, cambios.length + (cambios.length === 1 ? ' turno' : ' turnos'))
+    } }]
+  })
+}
+
+async function vistaHorarioFijo () {
   const d = datosDe(await leerDatos('personal_horarios'))
   if (!d) return el('div', { clase: 'tarjeta' }, vacio('Todavía no hay horarios subidos.', 'clientes'))
   const dias = [1, 2, 3, 4, 5, 6, 0]

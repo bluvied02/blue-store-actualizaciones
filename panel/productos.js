@@ -328,7 +328,8 @@ async function hojaProducto (p, sucursalId) {
         puede('fotos') ? el('button', { clase: 'btn grande', onclick: () => sacarFoto(p, suc) }, icono('foto'), p.foto ? 'Cambiar la foto' : 'Sacarle una foto') : null,
         precios ? el('button', { clase: 'btn grande', onclick: () => hojaEditarProducto(p, suc) }, icono('editar'), 'Editar todo') : null,
         esEmpleado() ? null : el('button', { clase: 'btn grande', onclick: () => { const x = extra.querySelector('[data-hist]'); if (x) x.scrollIntoView({ behavior: 'smooth' }) } }, icono('historial'), 'Historial'),
-        esEmpleado() || esEncargado() ? null : el('button', { clase: 'btn grande', onclick: () => hojaMovimientos(p, suc) }, icono('stock'), 'Qué entró y qué salió')),
+        esEmpleado() || esEncargado() ? null : el('button', { clase: 'btn grande', onclick: () => hojaMovimientos(p, suc) }, icono('stock'), 'Qué entró y qué salió'),
+        botonClaude(p.descripcion, preguntasDeProducto(p, suc))),
       extra)
   })
   // El empleado consulta precio y stock: el historial y las ventas no son para el.

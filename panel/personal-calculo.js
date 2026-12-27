@@ -106,7 +106,98 @@
 
   const textoHoras = (min) => Math.floor((min || 0) / 60) + ' h ' + p2((min || 0) % 60)
 
-  const PersonalCalculo = { liquidar, periodos, mesesDe, diasDe, sumarDias, imputada, textoHoras }
+  // --- lo que se le dijo contra lo que trabajo ---------------------------------
+
+  const NOMBRE_DIA = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado']
+  const lunesDe = (dia) => sumarDias(dia, -((diaSemana(dia) + 6) % 7))
+  const semanaDe = (lunes) => [0, 1, 2, 3, 4, 5, 6].map((n) => sumarDias(lunes, n))
+  const aMin = (h) => { const [a, b] = String(h).split(':').map(Number); return a * 60 + b }
+
+  // Cuanto dura un turno (23:00 a 07:00 son 8 horas).
+  function minutosTurno (t) {
+    if (!t || !t.desde || !t.hasta) return 0
+    const m = aMin(t.hasta) - aMin(t.desde)
+    return m <= 0 ? m + 24 * 60 : m
+  }
+
+  // Lo que se escribe rapido en la planilla: "8-16", "8 a 16", "22:30-6",
+  // "8.30 a 14". Vacio, "-" o "franco" es que no trabaja.
+  function leerTurno (texto) {
+    const t = String(texto == null ? '' : texto).trim().toLowerCase()
+    if (!t || /^(-|–|—|x|no|libre|franco|f)$/.test(t)) return { ok: true, turno: null }
+    const m = t.match(/^(?:de\s+)?(\d{1,2})(?:[:.](\d{2}))?\s*(?:hs?)?\s*(?:-|–|—|a|\/|\s)\s*(\d{1,2})(?:[:.](\d{2}))?\s*(?:hs?)?$/)
+    if (!m) return { ok: false, error: 'No se entiende "' + texto + '": escribilo como 8-16 o 22:30-6' }
+    const hora = (h, min) => {
+      const a = Number(h) === 24 ? 0 : Number(h)
+      const b = Number(min || 0)
+      return a > 23 || b > 59 ? null : p2(a) + ':' + p2(b)
+    }
+    const desde = hora(m[1], m[2])
+    const hasta = hora(m[3], m[4])
+    if (!desde || !hasta) return { ok: false, error: '"' + texto + '": esa hora no existe' }
+    if (desde === hasta) return { ok: false, error: '"' + texto + '": la entrada y la salida no pueden ser la misma hora' }
+    return { ok: true, turno: { desde, hasta } }
+  }
+
+  const horaCorta = (h) => String(h).replace(/^0/, '').replace(':00', '')
+  const textoTurno = (t) => (t && t.desde ? horaCorta(t.desde) + '-' + (t.hasta === '00:00' ? '24' : horaCorta(t.hasta)) : '')
+
+  // dias: las filas de la planilla (de la caja o las que suben al celular).
+  // Un dia con el turno abierto todavia no se compara: se cuenta al terminar.
+  // Franco, vacaciones, enfermo o justificada: ese dia no se le pedian horas.
+  function comparar ({ dias = [], usuarioId, desde, hasta }) {
+    const por = {}
+    for (const f of dias) {
+      if ((f.u || f.usuarioId) !== usuarioId || !enRango(f.dia, desde, hasta)) continue
+      const g = por[f.dia] || (por[f.dia] = { dia: f.dia, dichas: 0, trabajadas: 0 })
+      const min = minutosTurno(f.programado)
+      if (f.tipo === 'marcado') { g.marca = f.marca; g.justificadas = min; continue }
+      if (min) g.dichas = min
+      if (f.tipo === 'falta') { g.falta = true; continue }
+      g.trabajadas += f.minutos || 0
+      if (f.abierto) g.enCurso = true
+      if (f.cerradoSolo || (f.salidaEstado && f.salidaEstado.estado === 'sin_salida')) g.revisar = true
+    }
+    const r = { usuarioId, desde, hasta, dichas: 0, trabajadas: 0, diferencia: 0, deMas: 0, deMenos: 0, fueraDeHorario: 0, justificadas: 0, enCurso: 0, aRevisar: 0, porDia: por }
+    for (const g of Object.values(por)) {
+      g.diferencia = g.trabajadas - g.dichas
+      if (g.enCurso) { r.enCurso++; continue }
+      if (g.revisar) r.aRevisar++
+      r.dichas += g.dichas
+      r.trabajadas += g.trabajadas
+      r.justificadas += g.justificadas || 0
+      if (g.diferencia > 0) r.deMas += g.diferencia
+      else r.deMenos -= g.diferencia
+      if (!g.dichas) r.fueraDeHorario += g.trabajadas
+    }
+    r.diferencia = r.trabajadas - r.dichas
+    return r
+  }
+
+  // "+1 h 20", "-45 min", "igual".
+  function textoDiferencia (min) {
+    const m = Math.abs(Math.round(min || 0))
+    if (!m) return 'igual'
+    return (min > 0 ? '+' : '-') + (m < 60 ? m + ' min' : Math.floor(m / 60) + ' h' + (m % 60 ? ' ' + p2(m % 60) : ''))
+  }
+
+  // La semana en texto, para mandarla por WhatsApp.
+  // lista: [{ nombre, dias: [{ dia, turno }] }]
+  function textoSemana (lista, titulo) {
+    const dm = (dia) => Number(dia.slice(8, 10)) + '/' + Number(dia.slice(5, 7))
+    const bloques = lista.filter((u) => u.dias.some((d) => d.turno)).map((u) => {
+      const min = u.dias.reduce((s, d) => s + minutosTurno(d.turno), 0)
+      return ['*' + u.nombre + '* (' + textoHoras(min).replace(' h 00', ' h') + ')']
+        .concat(u.dias.map((d) => NOMBRE_DIA[diaSemana(d.dia)] + ' ' + dm(d.dia) + ': ' + (d.turno ? d.turno.desde + ' a ' + d.turno.hasta : 'franco')))
+        .join('\n')
+    })
+    return [titulo].concat(bloques).filter(Boolean).join('\n\n')
+  }
+
+  const PersonalCalculo = {
+    liquidar, periodos, mesesDe, diasDe, sumarDias, imputada, textoHoras,
+    NOMBRE_DIA, diaSemana, lunesDe, semanaDe, minutosTurno, leerTurno, textoTurno, comparar, textoDiferencia, textoSemana
+  }
   if (typeof module !== 'undefined' && module.exports) module.exports = PersonalCalculo
   else raiz.PersonalCalculo = PersonalCalculo
 })(typeof window !== 'undefined' ? window : this)

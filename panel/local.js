@@ -291,6 +291,16 @@ async function secRecibir (params) {
     if (x) cargarPedido(x)
     else toast('Ese pedido ya no está esperando', '', 3)
   }
+  // Desde un aviso, el Inicio o un link de Claude: esa boleta, una sola vez.
+  if (params && params.boleta && S.rol === 'duenio') {
+    const id = params.boleta
+    delete params.boleta
+    const b = borradores.find((x) => x.id === id)
+    // Si ya la estaba revisando, sigue como la dejo.
+    if (b && R.borradorId !== b.id) setTimeout(() => { if (S.seccion === 'recibir' && S.sucursal === suc) cargarBorrador(b) }, 0)
+    else if (b) toast('Ya la estabas revisando: seguí donde la dejaste.', '', 4)
+    else esperarBoleta(id, suc)
+  }
   // Si el pedido elegido ya no esta pendiente (lo recibio otro), se suelta.
   if (R.pedidoId && !pedidos.some((y) => y.id === R.pedidoId)) { R.pedidoId = ''; R.pedidoNumero = ''; R.resto = false; L.guardar() }
 
@@ -353,6 +363,7 @@ async function secRecibir (params) {
     }
     L.guardar()
     refrescarSeccion()
+    toast('Boleta de ' + ((proveedores.find((p) => p.id === b.proveedorId) || {}).nombre || b.proveedorTexto || 'mercadería') + ' cargada: revisá las cantidades y tocá "Cargar en la caja".', 'ok', 6)
   }
 
   const pintar = () => {
@@ -601,7 +612,7 @@ async function secRecibir (params) {
         return el('div', { clase: 'item', estilo: { flexWrap: 'wrap' } },
           el('div', { clase: 'cuerpo' }, el('b', {}, proveedor), el('div', { clase: 'sub' }, [doc.numero || 'Sin número', (b.lineas || []).length + ' productos', conCostos && doc.total != null ? plata(doc.total) : null].filter(Boolean).join(' · '))),
           el('div', { clase: 'fin fila', estilo: { gap: '6px' } },
-            el('button', { clase: 'btn chico primario', onclick: () => cargarBorrador(b) }, 'Cargar'),
+            R.borradorId === b.id && R.lineas.length ? el('span', { clase: 'chip info' }, 'Abierta') : el('button', { clase: 'btn chico primario', onclick: () => cargarBorrador(b) }, 'Cargar'),
             el('button', { clase: 'btn chico', onclick: async () => {
               if (!confirm('¿Descartar esta boleta?')) return
               await mandarOrden(suc, 'recepcion_borrador_quitar', { id: b.id, motivo: 'Descartada desde el celular' }, { texto: 'Descartar boleta', alTerminar: () => refrescarSeccion() })

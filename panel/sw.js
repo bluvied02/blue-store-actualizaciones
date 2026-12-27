@@ -8,8 +8,8 @@
 // comparten dominio): al actualizarse, cada una borra solo los suyos.
 const ESPACIO = /\/paneles\//.test(self.registration.scope) ? new URL(self.registration.scope).pathname : ''
 const PREFIJO = ESPACIO ? 'cliente|' + ESPACIO + '|v' : 'bs-panel-v'
-const VERSION = PREFIJO + '13-38'
-const APP = ['./', 'index.html', 'estilos.css?v=13.45', 'app.js?v=13.45', 'lector.js?v=13.45', 'productos.js?v=13.45', 'perdidas.js?v=13.45', 'negocio.js?v=13.45', 'promociones.js?v=13.45', 'local.js?v=13.45', 'otros.js?v=13.45', 'personal.js?v=13.45', 'configuracion.js?v=13.45', 'cierres.js?v=13.45', 'mayorista-calculo.js?v=13.45', 'mayorista.js?v=13.45', 'metricas-calculo.js?v=13.45', 'metricas.js?v=13.45', 'personal-calculo.js?v=13.45', 'manifest.webmanifest', 'icono-192.png', 'icono-512.png']
+const VERSION = PREFIJO + '13-46'
+const APP = ['./', 'index.html', 'estilos.css?v=13.46', 'app.js?v=13.46', 'lector.js?v=13.46', 'productos.js?v=13.46', 'perdidas.js?v=13.46', 'negocio.js?v=13.46', 'promociones.js?v=13.46', 'local.js?v=13.46', 'otros.js?v=13.46', 'claude.js?v=13.46', 'personal.js?v=13.46', 'configuracion.js?v=13.46', 'cierres.js?v=13.46', 'mayorista-calculo.js?v=13.46', 'mayorista.js?v=13.46', 'metricas-calculo.js?v=13.46', 'metricas.js?v=13.46', 'personal-calculo.js?v=13.46', 'manifest.webmanifest', 'icono-192.png', 'icono-512.png']
 // Las librerias van en un cache aparte que no se borra al actualizar la app:
 // el lector de codigos del iPhone (ZXing) se bajaba la primera vez y despues
 // de cada version nueva se perdia, y sin internet la camara no leia.
@@ -59,7 +59,8 @@ self.addEventListener('push', (ev) => {
     tag: d.tag || undefined,
     // Los avisos de pedidos abren Reponer, donde se manda en un toque; los
     // pedidos de la tienda online, Encargos.
-    data: { url: d.tipo === 'pedido' ? './#/reponer' : d.tipo === 'encargo' ? './#/encargos' : './#/avisos' }
+    // Lo que trae 'ruta' abre eso mismo (la boleta que mandó Claude).
+    data: { url: /^#\/\w+(\?[\w=&%.~-]*)?$/.test(d.ruta || '') ? './' + d.ruta : d.tipo === 'pedido' ? './#/reponer' : d.tipo === 'encargo' ? './#/encargos' : './#/avisos' }
   }))
 })
 
@@ -67,7 +68,7 @@ self.addEventListener('notificationclick', (ev) => {
   ev.notification.close()
   ev.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((ventanas) => {
     const url = (ev.notification.data && ev.notification.data.url) || './'
-    for (const v of ventanas) if ('focus' in v) { if (v.navigate && url !== './') v.navigate(url).catch(() => {}); return v.focus() }
+    for (const v of ventanas) if ('focus' in v) { if (v.navigate && url !== './') v.navigate(url).catch(() => {}); v.postMessage({ abrir: url.replace(/^\.\//, '') }); return v.focus() }
     return self.clients.openWindow(url)
   }))
 })

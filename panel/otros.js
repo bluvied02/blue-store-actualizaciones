@@ -226,6 +226,7 @@ async function secPedidosCompra (E, pestanas) {
   pintarSeccion('reponer',
     cabecera('Reponer', nombreSucursal(S.sucursal) + ' · pedidos a proveedores', el('button', { clase: 'btn primario', onclick: () => hojaPedidoNuevo() }, icono('sumar'), 'Pedido nuevo')),
     pestanas,
+    botonClaude('', preguntasDePedido(), 'btn ancho'),
     zona)
 }
 
@@ -530,8 +531,8 @@ async function secAvisos () {
   const anul = await leerDatos('anulaciones').catch(() => ({}))
   guardarLocal('bs.avisosVistos', new Date().toISOString())
   contarAvisos()
-  const tono = { cierre: 'mal', anulacion: 'alerta', pedido_anulacion: 'alerta', personal: 'mal', caja: 'mal', pago: 'alerta', resumen: 'info', sistema: 'alerta', descuento: 'alerta', reponer: 'info', pedido: 'info', gasto: 'alerta', stock: 'alerta', deuda: 'alerta', encargo: 'ok' }
-  const ico = { cierre: 'caja', anulacion: 'ventas', pedido_anulacion: 'ventas', personal: 'clientes', caja: 'caja', pago: 'apagar', resumen: 'reportes', sistema: 'nube', descuento: 'ventas', reponer: 'reponer', pedido: 'reponer', gasto: 'caja', stock: 'stock', deuda: 'clientes', encargo: 'pedidos' }
+  const tono = { cierre: 'mal', anulacion: 'alerta', pedido_anulacion: 'alerta', personal: 'mal', caja: 'mal', pago: 'alerta', resumen: 'info', sistema: 'alerta', descuento: 'alerta', reponer: 'info', pedido: 'info', gasto: 'alerta', stock: 'alerta', deuda: 'alerta', encargo: 'ok', boleta: 'info' }
+  const ico = { cierre: 'caja', anulacion: 'ventas', pedido_anulacion: 'ventas', personal: 'clientes', caja: 'caja', pago: 'apagar', resumen: 'reportes', sistema: 'nube', descuento: 'ventas', reponer: 'reponer', pedido: 'reponer', gasto: 'caja', stock: 'stock', deuda: 'clientes', encargo: 'pedidos', boleta: 'recibir' }
   const pedidos = []
   for (const [id, f] of Object.entries(anul)) for (const p of f.datos || []) pedidos.push(Object.assign({ sucursalId: id, sucursal: f.nombre }, p))
   const bloques = []
@@ -540,8 +541,9 @@ async function secAvisos () {
   for (const a of data) {
     const d = isoLocal(new Date(a.creado))
     if (d !== dia) { dia = d; actual = el('div', { clase: 'lista' }); bloques.push(el('h3', {}, fechaCorta(d)), el('div', { clase: 'tarjeta sin-relleno' }, actual)) }
-    const va = a.tipo === 'pedido' ? 'reponer' : a.tipo === 'encargo' ? 'encargos' : ''
-    actual.append(el('div', { clase: 'item' + (va ? ' tocable' : ''), onclick: va ? () => ir(va) : null },
+    const va = a.tipo === 'pedido' ? 'reponer' : a.tipo === 'encargo' ? 'encargos' : a.tipo === 'boleta' ? 'recibir' : /^No entró .* desde Claude$/.test(a.titulo) ? 'mandado' : ''
+    const abrir = () => { if (va === 'recibir' && a.sucursal_id !== S.sucursal && S.sucursales.some((x) => x.id === a.sucursal_id)) cambiarSucursalSinPintar(a.sucursal_id); ir(va, va === 'mandado' ? { filtro: 'claude' } : {}) }
+    actual.append(el('div', { clase: 'item' + (va ? ' tocable' : ''), onclick: va ? abrir : null },
       el('span', { clase: 'chip ' + (tono[a.tipo] || 'info'), estilo: { padding: '6px' } }, icono(ico[a.tipo] || 'avisos')),
       el('div', { clase: 'cuerpo' }, el('b', { estilo: { whiteSpace: 'normal' } }, a.titulo), el('div', { clase: 'sub', estilo: { whiteSpace: 'normal' } }, (a.nombre || '') + ' · ' + hora(a.creado) + (a.texto ? ' · ' + a.texto : '')))))
   }
@@ -582,7 +584,7 @@ async function panelNotificaciones () {
   const boton = el('button', { clase: 'btn primario' })
   const pintar = (sub) => {
     estado.textContent = sub
-      ? (esEncargado() ? '✓ Te llegan los avisos del local: pedidos a proveedores, lo que hay que reponer, empleado que no llegó y problemas de la caja.' : '✓ Te llegan: el resumen de ayer cada mañana, faltante al cerrar la caja, ventas anuladas (y si alguien anula muchas), empleado que no llegó, caja cerrada o sin conexión, pedidos de anulación y pagos a proveedores del día.')
+      ? (esEncargado() ? '✓ Te llegan los avisos del local: pedidos a proveedores, lo que hay que reponer, empleado que no llegó y problemas de la caja.' : '✓ Te llegan: el resumen de ayer cada mañana, faltante al cerrar la caja, ventas anuladas (y si alguien anula muchas), empleado que no llegó, caja cerrada o sin conexión, pedidos de anulación y pagos a proveedores del día' + (conClaude() ? ', y cuando una boleta que mandaste por Claude está para revisar.' : '.'))
       : 'Activalas para enterarte cuando pasa algo importante, aunque no tengas la app abierta.'
     boton.textContent = sub ? 'Desactivar' : 'Activar notificaciones'
     boton.className = 'btn' + (sub ? '' : ' primario')
@@ -714,7 +716,17 @@ async function volverACargar (o) {
   ir(SE_VUELVE_A_CARGAR[o.tipo])
 }
 
-function secMandado () {
+async function secMandado () {
+  const filtro = (S.params || {}).filtro || 'todo'
+  // Lo de Claude y lo de otros celulares sale de la nube; lo de este, del celular.
+  let deLaNube = null
+  try { deLaNube = await ordenesDeLaNube(DIAS_HECHAS); if (S.rol === 'duenio') claudeVisto() } catch (err) { if (esDeRed(err)) red(false) }
+  const propias = new Set([].concat(S.hechas || [], S.fallidas || [], S.cola, [...S.esperando.values()]).map((o) => o.id))
+  const ajenas = (deLaNube || []).filter((o) => !propias.has(o.id))
+  const deClaude = ajenas.filter((o) => o.claude)
+  const deOtros = ajenas.filter((o) => !o.claude)
+  const vistas = filtro === 'claude' ? deClaude : filtro === 'otros' ? deOtros : filtro === 'este' ? [] : ajenas
+  const este = filtro === 'todo' || filtro === 'este'
   for (const o of S.hechas || []) o.visto = true
   DB.set('hechas', S.hechas || [])
   const chip = (texto, clase) => el('span', { clase: 'chip ' + clase }, texto)
@@ -740,24 +752,28 @@ function secMandado () {
     secMandado()
   }
   const deNuevo = (o) => mandarOrden(o.sucursal_id, o.tipo, o.datos, { texto: o.texto }).then(() => secMandado())
-  const fallidas = (S.fallidas || []).map((o) => fila(o, chip('No se mandó', 'mal'), [
+  const fallidas = (este ? S.fallidas || [] : []).map((o) => fila(o, chip('No se mandó', 'mal'), [
     el('button', { clase: 'btn chico primario', onclick: () => reintentar(o) }, 'Reintentar'),
     SE_VUELVE_A_CARGAR[o.tipo] ? el('button', { clase: 'btn chico', onclick: async () => { S.fallidas = S.fallidas.filter((x) => x.id !== o.id); await guardarFallidas(); volverACargar(o) } }, 'Volver a cargar') : null,
     el('button', { clase: 'btn chico', onclick: () => borrar(o) }, 'Borrar')]))
-  const cola = S.cola.map((o) => fila(o, chip('Sin enviar', 'alerta')))
-  const esperan = [...S.esperando.values()].map((o) => fila(o, chip('Esperando la caja', 'alerta')))
-  const hechas = (S.hechas || []).filter((o) => !o.silencioso)
+  const cola = (este ? S.cola : []).map((o) => fila(o, chip('Sin enviar', 'alerta')))
+  const esperan = (este ? [...S.esperando.values()] : []).filter((o) => !o.silencioso).map((o) => fila(o, chip('Esperando la caja', 'alerta'))).concat(vistas.filter((o) => o.estado === 'pendiente').map(filaDeLaNube))
+  const hechas = (este ? S.hechas || [] : []).filter((o) => !o.silencioso).concat(vistas.filter((o) => o.estado !== 'pendiente').map((o) => Object.assign({ ajena: true }, o)))
+    .sort((a, b) => String(b.creado).localeCompare(String(a.creado)))
   const malas = hechas.filter((o) => o.estado !== 'aplicada')
   const buenas = hechas.filter((o) => o.estado === 'aplicada')
   pintarSeccion('mandado',
-    cabecera('Lo que mandé', 'Desde este celular · los últimos ' + DIAS_HECHAS + ' días'),
+    cabecera('Lo que mandé', 'Los últimos ' + DIAS_HECHAS + ' días, y si entró en la caja'),
+    ajenas.length || filtro !== 'todo' ? el('div', { clase: 'filtros' }, [['todo', 'Todo'], ['este', 'Este celular'], ['claude', 'Claude', deClaude.length], ['otros', 'Otros', deOtros.length]].filter(([id, t, n]) => n !== 0 || filtro === id)
+      .map(([id, t, n]) => el('button', { clase: 'filtro' + (filtro === id ? ' activo' : ''), onclick: () => { S.params = { filtro: id }; secMandado() } }, t, n ? el('span', { clase: 'n' }, String(n)) : null))) : null,
+    deLaNube ? null : el('div', { clase: 'aviso' }, el('b', {}, 'Sin conexión'), 'Se ve solo lo que mandaste desde este celular.'),
     fallidas.length ? [el('h3', {}, 'No se pudieron mandar'), el('div', { clase: 'tarjeta sin-relleno' }, el('div', { clase: 'lista' }, fallidas))] : null,
-    malas.length ? [el('h3', {}, 'La caja no lo aplicó'), el('div', { clase: 'tarjeta sin-relleno' }, el('div', { clase: 'lista' }, malas.map((o) => fila(o, chip('✗ No entró', 'mal'), [
+    malas.length ? [el('h3', {}, 'La caja no lo aplicó'), el('div', { clase: 'tarjeta sin-relleno' }, el('div', { clase: 'lista' }, malas.map((o) => o.ajena ? filaDeLaNube(o) : fila(o, chip('✗ No entró', 'mal'), [
       SE_VUELVE_A_CARGAR[o.tipo] ? el('button', { clase: 'btn chico primario', onclick: () => volverACargar(o) }, 'Volver a cargar y corregir') : null,
       el('button', { clase: 'btn chico', onclick: () => deNuevo(o) }, 'Mandar de nuevo igual')]))))] : null,
     cola.length || esperan.length ? [el('h3', {}, 'En camino'), el('div', { clase: 'tarjeta sin-relleno' }, el('div', { clase: 'lista' }, cola, esperan))] : null,
     el('h3', {}, 'Aplicado en la caja'),
-    el('div', { clase: 'tarjeta sin-relleno' }, buenas.length ? el('div', { clase: 'lista' }, buenas.slice(0, 80).map((o) => fila(o, chip('✓', 'ok')))) : vacio('Todavía no hay nada aplicado en estos días.', 'nube')),
+    el('div', { clase: 'tarjeta sin-relleno' }, buenas.length ? el('div', { clase: 'lista' }, buenas.slice(0, 80).map((o) => o.ajena ? filaDeLaNube(o) : fila(o, chip('✓', 'ok')))) : vacio('Todavía no hay nada aplicado en estos días.', 'nube')),
     el('p', { clase: 'sub', estilo: { whiteSpace: 'normal' } }, 'Si algo no entró, el motivo está debajo. Las listas (conteos, recepciones, ventas y pases) se pueden volver a cargar para corregirlas y mandarlas de nuevo.'))
 }
 
@@ -766,7 +782,7 @@ seccion('mandado', { nombre: 'Lo que mandé', icono: 'historial', grupo: 'contro
 // --- MAS (celular) ---------------------------------------------------------------------------
 
 function secMas () {
-  const ids = ['metricas', 'reportes', 'clientes', 'encargos', 'mayorista', 'caja', 'gastos', 'contar', 'recibir', 'stock', 'perdidas', 'pasar', 'proveedores', 'personal', 'vencimientos', 'envases', 'rubrosganancia', 'medios', 'apagar', 'reponer', 'faltantes', 'promos', 'cierres', 'cierresemana', 'cierremes', 'historial', 'avisos', 'mandado', 'ajustes']
+  const ids = ['metricas', 'reportes', 'clientes', 'encargos', 'mayorista', 'caja', 'gastos', 'contar', 'recibir', 'stock', 'perdidas', 'pasar', 'proveedores', 'personal', 'vencimientos', 'envases', 'rubrosganancia', 'medios', 'apagar', 'reponer', 'faltantes', 'promos', 'cierres', 'cierresemana', 'cierremes', 'historial', 'avisos', 'claude', 'mandado', 'ajustes']
   pintarSeccion('mas',
     cabecera('Más', S.negocio + (esEncargado() ? ' · encargado' : '')),
     el('div', { clase: 'mas-grilla' }, ids.filter((id) => SECCIONES[id] && seccionPermitida(id)).map((id) => el('button', { clase: 'acceso', onclick: () => ir(id) },

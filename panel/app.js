@@ -45,7 +45,7 @@ const S = {
 // La version de la app. Al abrirla (o al volver a ella) se fija si hay una
 // nueva publicada y, si la hay, se recarga sola: en el iPhone la app queda
 // abierta en memoria y si no, seguiria la vieja por dias.
-const VERSION_APP = '13.45'
+const VERSION_APP = '13.46'
 const $app = document.getElementById('app')
 const $tooltip = document.getElementById('tooltip')
 
@@ -113,6 +113,7 @@ const NOMBRE_MEDIO = { efectivo: 'Efectivo', mercado_pago: 'Mercado Pago', debit
 // --- iconos (trazos simples, se tiñen con el color del texto) ----------------------
 
 const ICONOS = {
+  claude: 'M12 3v18 M3 12h18 M5.6 5.6l12.8 12.8 M18.4 5.6 5.6 18.4',
   inicio: 'M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z',
   productos: 'M21 8 12 3 3 8v8l9 5 9-5z M3 8l9 5 9-5 M12 13v8',
   escanear: 'M4 8V5a1 1 0 0 1 1-1h3 M16 4h3a1 1 0 0 1 1 1v3 M20 16v3a1 1 0 0 1-1 1h-3 M8 20H5a1 1 0 0 1-1-1v-3 M8 8v8 M11 8v8 M14 8v8 M17 8v8',
@@ -422,9 +423,13 @@ const NOMBRE_ORDEN = {
   producto_foto: 'Foto del producto', venta_celular: 'Venta', modo_emergencia: 'Modo emergencia', encargo_guardar: 'Encargo', encargo_estado: 'Encargo',
   mayorista_guardar: 'Presupuesto mayorista', mayorista_estado: 'Presupuesto mayorista', mayorista_venta: 'Venta mayorista',
   pedido_guardar: 'Pedido a proveedor', pedido_estado: 'Pedido a proveedor', pedido_recalcular: 'Recalcular pedido', pedido_ajustar: 'Ajustar pedido mandado',
-  horario_guardar: 'Horario', valor_hora: 'Valor hora', fichaje_corregir: 'Turno corregido', fichaje_manual: 'Día a mano', fichaje_anular: 'Turno borrado', dia_marcar: 'Día marcado', fichaje_config: 'Fichaje',
+  horario_guardar: 'Horario', horarios_varios: 'Horarios', turnos_guardar: 'Horarios de la semana', valor_hora: 'Valor hora', fichaje_corregir: 'Turno corregido', fichaje_manual: 'Día a mano', fichaje_anular: 'Turno borrado', dia_marcar: 'Día marcado', fichaje_config: 'Fichaje',
   sueldo_registrar: 'Sueldo', sueldo_anular: 'Anular movimiento', sueldo_perdonar: 'Faltante',
   vencimiento_guardar: 'Vencimiento', vencimiento_resolver: 'Vencimiento', vencimiento_borrar: 'Vencimiento',
+  recepcion_borrador: 'Boleta para revisar', recepcion_borrador_quitar: 'Boleta descartada', precio_revisar: 'Precio revisado', aumento_deshacer: 'Aumento deshecho',
+  producto_codigo: 'Código de barras', productos_proveedor: 'Proveedor de productos', devolucion: 'Devolución', remito_foto: 'Foto del remito',
+  deuda_pago_anular: 'Pago a proveedor anulado', cliente_pago_anular: 'Pago de cliente anulado', cierre_semana_cerrar: 'Cierre semanal', cierre_mes_cerrar: 'Cierre mensual', socios_guardar: 'Socios',
+  tienda_config: 'Tienda online', tienda_ocultar: 'Productos de la tienda',
   envases_config: 'Envases', medios_config: 'Medios de pago', rubros_margen: 'Ganancia por rubro'
 }
 
@@ -800,8 +805,7 @@ async function entrarAlPanel (sesion) {
     S.sucursales = S.sucursales.filter((x) => x.id === S.sucursal)
   }
   pintarArmazon()
-  const m = /^#\/(\w+)/.exec(location.hash)
-  ir(m && SECCIONES[m[1]] ? m[1] : 'inicio', {}, true)
+  if (!abrirRuta(location.hash)) ir('inicio', {}, true)
   pedirBloqueo(true)
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) { S.ocultaDesde = Date.now(); return }
@@ -815,6 +819,8 @@ async function entrarAlPanel (sesion) {
     if ((S.seccion === 'inicio' || fuera > 20000) && !S.hojas.length) render()
   })
   window.addEventListener('online', () => vaciarCola())
+  // Una notificacion tocada con la app ya abierta (sw.js).
+  if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', (ev) => { const r = ev.data && ev.data.abrir; if (typeof r === 'string' && r.includes('?')) luegoDeAtras(() => abrirRuta(r)) })
   window.addEventListener('offline', () => red(false))
   setInterval(() => { if (S.cola.length) vaciarCola() }, 30000)
   vaciarCola()
@@ -844,7 +850,7 @@ async function salirDelTodo () {
   } catch (e) { /* nada */ }
   for (const k of Object.keys(localStorage)) {
     const sinEspacio = ESPACIO && k.startsWith(ESPACIO + '|') ? k.slice(ESPACIO.length + 1) : (ESPACIO ? null : k)
-    if (sinEspacio && /^bs\.(contar|recibir|vender|pasar)\.|^bs\.(admin|rol|empleado|bloqueo|avisosVistos)$/.test(sinEspacio)) { try { localStorage.removeItem(k) } catch (e) {} }
+    if (sinEspacio && /^bs\.(contar|recibir|vender|pasar)\.|^bs\.(admin|rol|empleado|bloqueo|avisosVistos|claudeVisto)$/.test(sinEspacio)) { try { localStorage.removeItem(k) } catch (e) {} }
   }
 }
 
@@ -906,7 +912,7 @@ function seccion (id, def) { SECCIONES[id] = def }
 // Dueño o encargado. El encargado ve lo del local; la plata, los costos y los
 // precios son del dueño. (La caja revisa lo mismo antes de aplicar cada orden.)
 // (Vencimientos y Pérdidas los ve tambien el encargado, sin lo que cuesta.)
-const SOLO_DUENIO = ['empleado', 'cierresemana', 'cierremes', 'envases', 'medios', 'rubrosganancia', 'personal', 'reportes', 'caja', 'gastos', 'apagar', 'proveedores', 'promos', 'cierres', 'historial', 'ventas', 'mayorista', 'metricas']
+const SOLO_DUENIO = ['empleado', 'cierresemana', 'cierremes', 'envases', 'medios', 'rubrosganancia', 'personal', 'reportes', 'caja', 'gastos', 'apagar', 'proveedores', 'promos', 'cierres', 'historial', 'ventas', 'mayorista', 'metricas', 'claude']
 const PERMISOS_ENCARGADO = ['verStock', 'ajustarStock', 'contar', 'recibir', 'pasar', 'clientes', 'productoNuevo', 'fotos', 'pedidosClientes', 'vender']
 // El empleado: vender, contar stock y recibir mercaderia, nada mas (y solo con el turno abierto).
 const PERMISOS_EMPLEADO = ['contar', 'vender', 'recibir']
@@ -1042,6 +1048,8 @@ window.addEventListener('popstate', () => {
     if (!S.ignorarPop) { const lista = S.trasAtras.splice(0); for (const fn of lista) { try { fn() } catch (e) {} } }
     return
   }
+  // Un link que abre algo puntual (de Claude o de un aviso): lo de abierto se cierra.
+  if (location.hash.includes('?') && abrirRuta(location.hash)) return
   if (S.cerrarLector) { S.cerrarLector(); return }
   if (S.hojas.length) { quitarHoja(); return }
   if (document.querySelector('.busqueda-global')) { document.querySelector('.busqueda-global').remove(); return }
@@ -1147,10 +1155,11 @@ const ACCESOS = {
   cierresemana: { nombre: 'Cerrar semana', icono: 'cierres', fn: () => ir('cierresemana') },
   cierremes: { nombre: 'Cerrar mes', icono: 'cierres', fn: () => ir('cierremes') },
   vencimientos: { nombre: 'Vencimientos', icono: 'reloj', fn: () => ir('vencimientos') },
-  mandado: { nombre: 'Lo que mandé', icono: 'historial', fn: () => ir('mandado') }
+  mandado: { nombre: 'Lo que mandé', icono: 'historial', fn: () => ir('mandado') },
+  claude: { nombre: 'Claude', icono: 'claude', fn: () => ir('claude') }
 }
 const ACCESOS_DE_FABRICA = ['escanear', 'nuevoProducto', 'stock', 'perdidas', 'clientes', 'caja', 'ventas', 'reportes', 'gastos']
-const accesosElegidos = () => (leerLocal('bs.accesos', null) || ACCESOS_DE_FABRICA).filter((k) => ACCESOS[k] && seccionPermitida(k))
+const accesosElegidos = () => (leerLocal('bs.accesos', null) || ACCESOS_DE_FABRICA).filter((k) => ACCESOS[k] && seccionPermitida(k) && (k !== 'claude' || conClaude()))
 
 // El orden del dia operativo: desde la hora de corte de la caja (las 5 si no
 // se cambio) hasta la misma hora del otro dia (un local 24 horas).
@@ -1197,12 +1206,14 @@ async function secInicio () {
   if (esEmpleado()) return secInicioEmpleado()
   if (esEncargado()) return secInicioEncargado()
   const todas = !!leerLocal('bs.inicioTodas', false) && S.sucursales.length > 1
-  const [resumenes, reps, hists, anul, deudas] = await Promise.all([
+  const [resumenes, reps, hists, anul, deudas, boletas, malClaude] = await Promise.all([
     leerResumen(true),
     leerDatos('reportes').catch(() => ({})),
     leerDatos('historial').catch(() => ({})),
     leerDatos('anulaciones').catch(() => ({})),
-    leerDatos('deudas').catch(() => ({}))
+    leerDatos('deudas').catch(() => ({})),
+    boletasParaRevisar().catch(() => []),
+    noEntroDeClaude().catch(() => [])
   ])
   const ids = todas ? S.sucursales.map((x) => x.id) : [S.sucursal]
   const filas = resumenes.filter((r) => ids.includes(r.sucursal_id))
@@ -1261,6 +1272,9 @@ async function secInicio () {
   if (pendPrecio) alertas.push(['alerta', 'gastos', pendPrecio + (pendPrecio === 1 ? ' precio para revisar' : ' precios para revisar'), 'Subió el costo al recibir: decidí si cambiás el precio', () => hojaPreciosPendientes()])
   const esperando = S.cola.length + S.esperando.size
   if (esperando) alertas.push(['info', 'nube', esperando + (esperando === 1 ? ' cambio en camino' : ' cambios en camino'), S.cola.length ? 'Se mandan cuando vuelva internet' : 'Esperando que la caja lo aplique', () => hojaConexion()])
+  // Las boletas son de cualquier sucursal: Claude las deja donde se le dijo.
+  for (const x of boletas.slice().reverse()) alertas.unshift(['info', 'recibir', textoBoletas(x), subBoletas(x), () => abrirBoletas(x)])
+  if (malClaude.length) alertas.unshift(['mal', 'claude', malClaude.length === 1 ? 'Algo que mandó Claude no entró' : malClaude.length + ' cosas que mandó Claude no entraron', malClaude.length === 1 && malClaude[0].error ? malClaude[0].texto + ': ' + malClaude[0].error : 'Tocá para ver por qué', () => ir('mandado', { filtro: 'claude' })])
   const fallaron = (S.fallidas || []).length + (S.hechas || []).filter((o) => o.estado !== 'aplicada' && !o.visto && !o.silencioso).length
   if (fallaron) alertas.unshift(['mal', 'nube', fallaron + (fallaron === 1 ? ' cosa que mandaste no entró' : ' cosas que mandaste no entraron'), 'Tocá para ver por qué y volver a cargarlas', () => ir('mandado')])
 
@@ -1287,6 +1301,7 @@ async function secInicio () {
       el('span', { clase: 'ico' }, icono(ic)), el('div', { clase: 'txt' }, el('b', {}, titulo), el('span', { clase: 'sub' }, sub)), icono('flecha')))) : null,
     el('div', { clase: 'tarjeta-cab' }, el('h3', { estilo: { margin: '4px 0' } }, 'Accesos rápidos'), el('button', { clase: 'btn chico', estilo: { border: 0, background: 'none', color: 'var(--acento)' }, onclick: () => hojaAccesos() }, 'Editar')),
     accesos,
+    conClaude() ? el('button', { clase: 'btn ancho', estilo: { marginBottom: '12px' }, onclick: () => hojaPreguntar('', preguntasDelDia()) }, icono('claude'), 'Preguntale a Claude') : null,
     filas.length ? el('h3', {}, 'Hoy, hora por hora') : null,
     filas.map((f) => {
       const d = f.datos || {}
@@ -1308,7 +1323,7 @@ function hojaAccesos () {
   let elegidos = accesosElegidos()
   const zona = el('div', { clase: 'lista' })
   const pintar = () => {
-    const todos = elegidos.concat(Object.keys(ACCESOS).filter((k) => !elegidos.includes(k)))
+    const todos = elegidos.concat(Object.keys(ACCESOS).filter((k) => !elegidos.includes(k) && (k !== 'claude' || conClaude())))
     poner(zona, todos.map((k) => {
       const esta = elegidos.includes(k)
       const i = elegidos.indexOf(k)
