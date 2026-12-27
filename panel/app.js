@@ -45,7 +45,7 @@ const S = {
 // La version de la app. Al abrirla (o al volver a ella) se fija si hay una
 // nueva publicada y, si la hay, se recarga sola: en el iPhone la app queda
 // abierta en memoria y si no, seguiria la vieja por dias.
-const VERSION_APP = '13.47'
+const VERSION_APP = '13.48'
 const $app = document.getElementById('app')
 const $tooltip = document.getElementById('tooltip')
 
@@ -408,6 +408,7 @@ async function buscarCodigo (codigo, sucursalId) {
 // --- las ordenes (lo que se le pide a la caja) --------------------------------------
 
 const NOMBRE_ORDEN = {
+  objetivo_ventas: 'Objetivo de ventas',
   empleado_celular: 'Celular de un empleado',
   reporte: 'Reporte',
   cierre_semana_previsualizar: 'Calcular cierre semanal', cierre_semana_mercadopago: 'Mercado Pago', cierre_mes_previsualizar: 'Calcular cierre mensual',
@@ -1202,150 +1203,20 @@ async function secInicioEncargado () {
       : null)
 }
 
-async function secInicio () {
-  if (esEmpleado()) return secInicioEmpleado()
-  if (esEncargado()) return secInicioEncargado()
-  const todas = !!leerLocal('bs.inicioTodas', false) && S.sucursales.length > 1
-  const [resumenes, reps, hists, anul, deudas, boletas, malClaude, sinBoleta] = await Promise.all([
-    leerResumen(true),
-    leerDatos('reportes').catch(() => ({})),
-    leerDatos('historial').catch(() => ({})),
-    leerDatos('anulaciones').catch(() => ({})),
-    leerDatos('deudas').catch(() => ({})),
-    boletasParaRevisar().catch(() => []),
-    noEntroDeClaude().catch(() => []),
-    sinBoletaPorSucursal().catch(() => [])
-  ])
-  const ids = todas ? S.sucursales.map((x) => x.id) : [S.sucursal]
-  const filas = resumenes.filter((r) => ids.includes(r.sucursal_id))
-  const hoy = hoyISO()
-  const corte = (datosDe(reps) || {}).horaCorte
-  if (corte != null) S.horaCorte = corte
-  const suma = (fn) => filas.reduce((a, f) => a + (fn(f.datos || {}, f.sucursal_id) || 0), 0)
-  const total = suma((d) => d.total)
-  const ventas = suma((d) => d.ventas)
-  const unid = suma((d) => d.unidades)
-  const ahora = ordenHora(new Date().getHours())
-  // Ayer hasta esta misma hora: si hoy vendio menos, es contra lo comparable.
-  const ayerAEstaHora = ids.reduce((a, id) => {
-    const r = datosDe(reps, id)
-    return a + (r && r.ayer ? r.ayer.horas.reduce((s, x, h) => s + (ordenHora(h) <= ahora ? x[0] : 0), 0) : 0)
-  }, 0)
-  const ayerTicket = ids.reduce((a, id) => { const r = datosDe(reps, id); return a + (r && r.ayer ? r.ayer.total : 0) }, 0)
-  const ayerVentas = ids.reduce((a, id) => { const r = datosDe(reps, id); return a + (r && r.ayer ? r.ayer.ventas : 0) }, 0)
-  // El mes contra el mes pasado hasta el mismo dia.
-  const mesIni = hoy.slice(0, 8) + '01'
-  const [a, m] = hoy.split('-').map(Number)
-  const antIni = isoLocal(new Date(a, m - 2, 1))
-  const antFin = isoLocal(new Date(a, m - 2, Math.min(Number(hoy.slice(8)), new Date(a, m - 1, 0).getDate())))
-  let mes = 0
-  let mesAnt = 0
-  for (const id of ids) for (const d of datosDe(hists, id) || []) {
-    if (d.dia >= mesIni && d.dia <= hoy) mes += d.total
-    if (d.dia >= antIni && d.dia <= antFin) mesAnt += d.total
-  }
-  const gananciaMes = ids.reduce((s, id) => { const r = datosDe(reps, id); return s + (r && r.mes ? r.mes.ganancia : 0) }, 0)
-  const sinCostoMes = ids.some((id) => { const r = datosDe(reps, id); return r && r.mes && r.mes.sinCosto })
-  const stockBajo = suma((d) => (d.stock ? (d.stock.negativos || 0) + (d.stock.bajoMinimo || 0) : 0))
-  const negativos = suma((d) => (d.stock ? d.stock.negativos || 0 : 0))
-  const porCobrar = suma((d) => (d.deuda ? d.deuda.total : 0))
-  const cajas = filas.map((f) => ({ nombre: f.nombre, caja: (f.datos || {}).caja || {} }))
-  const enCaja = cajas.reduce((s, x) => s + (x.caja.abierta ? x.caja.efectivoEsperado || 0 : 0), 0)
-  const cajasAbiertas = cajas.filter((x) => x.caja.abierta)
-
-  // Lo que conviene mirar ahora.
-  const alertas = []
-  const pedAnular = Object.values(anul).reduce((s, x) => s + ((x.datos || []).length), 0)
-  if (pedAnular) alertas.push(['alerta', 'ventas', pedAnular + (pedAnular === 1 ? ' venta a cuenta para anular' : ' ventas a cuenta para anular'), 'La pidieron desde la caja', () => ir('avisos')])
-  for (const id of ids) {
-    const dd = datosDe(deudas, id)
-    if (dd && (dd.vencido || dd.venceHoy)) alertas.push([dd.vencido ? 'mal' : 'alerta', 'apagar', (dd.vencido ? 'Pagos a proveedores vencidos: ' + plata(dd.vencido) : 'Hoy vence: ' + plata(dd.venceHoy)), nombreSucursal(id) + ' · A pagar', () => { cambiarSucursalSinPintar(id); ir('apagar') }])
-  }
-  for (const f of filas) {
-    const d = f.datos || {}
-    const atraso = Date.now() - new Date(f.actualizado).getTime()
-    if (atraso > 10 * 60000) alertas.push(['mal', 'nube', 'La caja de ' + f.nombre + ' no se conecta', 'Última vez ' + hace(f.actualizado) + '. Los números pueden estar atrasados.', () => hojaConexion()])
-    else if (d.caja && !d.caja.abierta) alertas.push(['alerta', 'caja', 'La caja de ' + f.nombre + ' está cerrada', 'Nadie abrió turno', () => { cambiarSucursalSinPintar(f.sucursal_id); ir('caja') }])
-  }
-  if (negativos) alertas.push(['alerta', 'faltantes', negativos + (negativos === 1 ? ' producto en negativo' : ' productos en negativo'), 'Se vendió más de lo que el sistema tenía', () => ir('faltantes')])
-  // Lo que subio de costo al recibir y espera el precio (antes, solo en la compu).
-  const pendPrecio = (datosDe(await leerDatos('precios_pendientes').catch(() => ({}))) || []).length
-  if (pendPrecio) alertas.push(['alerta', 'gastos', pendPrecio + (pendPrecio === 1 ? ' precio para revisar' : ' precios para revisar'), 'Subió el costo al recibir: decidí si cambiás el precio', () => hojaPreciosPendientes()])
-  const esperando = S.cola.length + S.esperando.size
-  if (esperando) alertas.push(['info', 'nube', esperando + (esperando === 1 ? ' cambio en camino' : ' cambios en camino'), S.cola.length ? 'Se mandan cuando vuelva internet' : 'Esperando que la caja lo aplique', () => hojaConexion()])
-  for (const x of sinBoleta) alertas.unshift(['info', 'recibir', x.lista.length === 1 ? 'Mercadería que espera la boleta' : x.lista.length + ' recepciones esperan la boleta', x.nombre + ' · ya están en el stock, faltan los costos', () => hojaSinBoleta(x.id, x.lista)])
-  // Las boletas son de cualquier sucursal: Claude las deja donde se le dijo.
-  for (const x of boletas.slice().reverse()) alertas.unshift(['info', 'recibir', textoBoletas(x), subBoletas(x), () => abrirBoletas(x)])
-  if (malClaude.length) alertas.unshift(['mal', 'claude', malClaude.length === 1 ? 'Algo que mandó Claude no entró' : malClaude.length + ' cosas que mandó Claude no entraron', malClaude.length === 1 && malClaude[0].error ? malClaude[0].texto + ': ' + malClaude[0].error : 'Tocá para ver por qué', () => ir('mandado', { filtro: 'claude' })])
-  const fallaron = (S.fallidas || []).length + (S.hechas || []).filter((o) => o.estado !== 'aplicada' && !o.visto && !o.silencioso).length
-  if (fallaron) alertas.unshift(['mal', 'nube', fallaron + (fallaron === 1 ? ' cosa que mandaste no entró' : ' cosas que mandaste no entraron'), 'Tocá para ver por qué y volver a cargarlas', () => ir('mandado')])
-
-  const accesos = el('div', { clase: 'accesos' }, accesosElegidos().map((k) => el('button', { clase: 'acceso', onclick: ACCESOS[k].fn }, el('span', { clase: 'ico' }, icono(ACCESOS[k].icono)), ACCESOS[k].nombre)))
-
-  const masViejo = filas.map((f) => f.actualizado).sort()[0]
-  pintarSeccion('inicio',
-    el('button', { clase: 'buscar-falso', onclick: () => abrirBuscador() }, icono('buscar'), 'Buscar productos, clientes, ventas…',
-      el('span', { clase: 'fin' }, el('span', { clase: 'btn-ico', estilo: { width: '30px', height: '30px', border: '0', background: 'none' }, onclick: (ev) => { ev.stopPropagation(); escanearYAbrir() } }, icono('escanear')))),
-    S.sucursales.length > 1 ? el('div', { clase: 'seg', estilo: { marginBottom: '12px' } },
-      el('button', { clase: todas ? '' : 'activo', onclick: () => { guardarLocal('bs.inicioTodas', false); render() } }, nombreSucursal(S.sucursal)),
-      el('button', { clase: todas ? 'activo' : '', onclick: () => { guardarLocal('bs.inicioTodas', true); render() } }, 'Todas')) : null,
-    el('div', { clase: 'kpis' },
-      kpi('Ventas de hoy', plata(total), [ventas + (ventas === 1 ? ' venta · ' : ' ventas · '), delta(total, ayerAEstaHora || null, 'ayer a esta hora')], { clase: 'principal', alTocar: () => ir('ventas') }),
-      kpi('Ventas del mes', plata(mes), delta(mes, mesAnt || null, 'mes pasado'), { alTocar: () => ir('reportes', { periodo: 'mes' }) }),
-      kpi('Ganancia del mes', plata(gananciaMes), sinCostoMes ? 'estimada · hay días sin costo' : 'estimada, sobre el costo', { alTocar: () => ir('reportes', { periodo: 'mes' }) }),
-      kpi('Productos vendidos', unidades(unid), 'unidades hoy', { alTocar: () => ir('reportes', { periodo: 'hoy' }) }),
-      kpi('Ticket promedio', plata(ventas ? total / ventas : 0), delta(ventas ? total / ventas : 0, ayerVentas ? ayerTicket / ayerVentas : null, 'ayer'), { alTocar: () => ir('reportes', { periodo: 'hoy' }) }),
-      kpi('Stock bajo', String(stockBajo), negativos ? negativos + ' en negativo' : 'bajo el mínimo', { clase: negativos ? 'mal' : stockBajo ? 'alerta' : '', alTocar: () => ir('faltantes') }),
-      kpi('Por cobrar', plata(porCobrar), 'cuentas corrientes', { alTocar: () => ir('clientes') }),
-      kpi('En la caja', cajasAbiertas.length ? plata(enCaja) : 'Cerrada', cajasAbiertas.length ? 'efectivo · turno de ' + cajasAbiertas.map((x) => x.caja.usuario).join(', ') : 'sin turno abierto', { clase: cajasAbiertas.length ? '' : 'alerta', alTocar: () => ir('caja') }),
-      kpi('Gastos de hoy', plata(suma((d) => d.gastosDia)), 'pagados hoy', { alTocar: () => ir('gastos') })),
-    alertas.length ? el('div', { clase: 'alertas' }, alertas.slice(0, 5).map(([tono, ic, titulo, sub, fn]) => el('div', { clase: 'alerta-fila ' + tono, onclick: fn },
-      el('span', { clase: 'ico' }, icono(ic)), el('div', { clase: 'txt' }, el('b', {}, titulo), el('span', { clase: 'sub' }, sub)), icono('flecha')))) : null,
-    el('div', { clase: 'tarjeta-cab' }, el('h3', { estilo: { margin: '4px 0' } }, 'Accesos rápidos'), el('button', { clase: 'btn chico', estilo: { border: 0, background: 'none', color: 'var(--acento)' }, onclick: () => hojaAccesos() }, 'Editar')),
-    accesos,
-    conClaude() ? el('button', { clase: 'btn ancho', estilo: { marginBottom: '12px' }, onclick: () => hojaPreguntar('', preguntasDelDia()) }, icono('claude'), 'Preguntale a Claude') : null,
-    filas.length ? el('h3', {}, 'Hoy, hora por hora') : null,
-    filas.map((f) => {
-      const d = f.datos || {}
-      const horas = (d.porHora || []).map((x, h) => ({ h, v: x[0], n: x[1] })).sort((a, b) => ordenHora(a.h) - ordenHora(b.h)).filter((x) => ordenHora(x.h) <= ahora)
-      return el('div', { clase: 'tarjeta' },
-        el('div', { clase: 'tarjeta-cab' }, el('h2', {}, f.nombre), el('span', { clase: 'sub' }, hace(f.actualizado))),
-        horas.length && d.total ? barras(horas, (x) => String(x.h).padStart(2, '0') + ':00 · ' + plata(x.v) + ' · ' + x.n + ' ventas', (x) => (x.h % 3 === 0 ? String(x.h) : '')) : el('div', { clase: 'sub' }, 'Todavía no hay ventas hoy.'),
-        (d.top || []).length ? el('div', { estilo: { marginTop: '12px' } }, el('div', { clase: 'sub', estilo: { marginBottom: '6px' } }, 'Lo más vendido hoy'),
-          ranking(d.top.map((p) => ({ n: p.descripcion, texto: unidades(p.unidades) + ' u', v: p.unidades })))) : null)
-    }),
-    !filas.length ? el('div', { clase: 'tarjeta' }, vacio('Todavía no subió datos ninguna caja. En la caja: Configuración → Ver desde el celular.', 'nube')) : null,
-    el('p', { clase: 'sub', estilo: { textAlign: 'center', marginTop: '14px' } }, masViejo ? 'Actualizado ' + hace(masViejo) : ''))
-  S.reloj = setInterval(() => { if (!document.hidden && S.seccion === 'inicio' && !S.hojas.length) render() }, 60000)
-}
+// El inicio del dueño: inicio.js.
 
 function cambiarSucursalSinPintar (id) { S.sucursal = id; guardarLocal('bs.sucursal', id); pintarArriba() }
 
 function hojaAccesos () {
-  let elegidos = accesosElegidos()
-  const zona = el('div', { clase: 'lista' })
-  const pintar = () => {
-    const todos = elegidos.concat(Object.keys(ACCESOS).filter((k) => !elegidos.includes(k) && (k !== 'claude' || conClaude())))
-    poner(zona, todos.map((k) => {
-      const esta = elegidos.includes(k)
-      const i = elegidos.indexOf(k)
-      return el('div', { clase: 'item' + (esta ? ' sel' : '') },
-        el('button', { clase: 'marca-sel', estilo: { cursor: 'pointer', background: esta ? '' : 'none' }, 'aria-label': esta ? 'Sacar' : 'Agregar', onclick: () => { elegidos = esta ? elegidos.filter((x) => x !== k) : elegidos.concat([k]); pintar() } }, esta ? icono('ok') : null),
-        el('span', { clase: 'ico', estilo: { color: 'var(--acento)' } }, icono(ACCESOS[k].icono)),
-        el('div', { clase: 'cuerpo' }, el('b', {}, ACCESOS[k].nombre)),
-        esta ? el('div', { clase: 'rapidas' },
-          el('button', { clase: 'btn-ico', disabled: i === 0, 'aria-label': 'Subir', onclick: () => { if (i > 0) { elegidos.splice(i - 1, 0, elegidos.splice(i, 1)[0]); pintar() } } }, icono('subir')),
-          el('button', { clase: 'btn-ico', 'aria-label': 'Bajar', onclick: () => { if (i < elegidos.length - 1) { elegidos.splice(i + 1, 0, elegidos.splice(i, 1)[0]); pintar() } } }, icono('bajar'))) : null)
-    }))
-  }
-  pintar()
-  abrirHoja({
+  hojaOrdenar({
     titulo: 'Accesos rápidos',
-    cuerpo: el('div', {}, el('p', { clase: 'sub' }, 'Elegí cuáles ver en el inicio y en qué orden.'), zona),
-    botones: [
-      { texto: 'Volver a los de fábrica', alTocar: () => { elegidos = ACCESOS_DE_FABRICA.slice(); pintar() } },
-      { texto: 'Guardar', primario: true, alTocar: () => { guardarLocal('bs.accesos', elegidos); cerrarHoja(); if (S.seccion === 'inicio') render() } }
-    ]
+    detalle: 'Elegí cuáles ver en el inicio y en qué orden.',
+    todos: Object.keys(ACCESOS).filter((k) => k !== 'claude' || conClaude()),
+    nombre: (k) => ACCESOS[k].nombre,
+    icono: (k) => ACCESOS[k].icono,
+    elegidos: accesosElegidos(),
+    fabrica: ACCESOS_DE_FABRICA,
+    alGuardar: (l) => { guardarLocal('bs.accesos', l); return true }
   })
 }
 
@@ -1430,6 +1301,6 @@ function aplicarTema () {
 setInterval(() => { if (!document.hidden) aplicarTema() }, 60000)
 document.addEventListener('visibilitychange', () => { if (!document.hidden) aplicarTema() })
 
-seccion('inicio', { nombre: 'Inicio', icono: 'inicio', grupo: 'principal', fn: secInicio })
+seccion('inicio', { nombre: 'Inicio', icono: 'inicio', grupo: 'principal', fn: () => secInicio() })
 
 document.addEventListener('DOMContentLoaded', arrancar)

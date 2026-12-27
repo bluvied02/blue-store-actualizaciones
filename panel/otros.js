@@ -541,9 +541,8 @@ async function secAvisos () {
   for (const a of data) {
     const d = isoLocal(new Date(a.creado))
     if (d !== dia) { dia = d; actual = el('div', { clase: 'lista' }); bloques.push(el('h3', {}, fechaCorta(d)), el('div', { clase: 'tarjeta sin-relleno' }, actual)) }
-    const va = a.tipo === 'pedido' ? 'reponer' : a.tipo === 'encargo' ? 'encargos' : a.tipo === 'boleta' ? 'recibir' : /^No entró .* desde Claude$/.test(a.titulo) ? 'mandado' : ''
-    const abrir = () => { if (va === 'recibir' && a.sucursal_id !== S.sucursal && S.sucursales.some((x) => x.id === a.sucursal_id)) cambiarSucursalSinPintar(a.sucursal_id); ir(va, va === 'mandado' ? { filtro: 'claude' } : {}) }
-    actual.append(el('div', { clase: 'item' + (va ? ' tocable' : ''), onclick: va ? abrir : null },
+    const abrir = abrirAviso(a)
+    actual.append(el('div', { clase: 'item' + (abrir ? ' tocable' : ''), onclick: abrir },
       el('span', { clase: 'chip ' + (tono[a.tipo] || 'info'), estilo: { padding: '6px' } }, icono(ico[a.tipo] || 'avisos')),
       el('div', { clase: 'cuerpo' }, el('b', { estilo: { whiteSpace: 'normal' } }, a.titulo), el('div', { clase: 'sub', estilo: { whiteSpace: 'normal' } }, (a.nombre || '') + ' · ' + hora(a.creado) + (a.texto ? ' · ' + a.texto : '')))))
   }
@@ -581,13 +580,21 @@ async function panelNotificaciones () {
   if (!reg) { caja.append(el('p', { clase: 'tenue' }, 'Las notificaciones no están disponibles ahora. Probá recargar la página.')); return caja }
   const actual = await reg.pushManager.getSubscription()
   const estado = el('p', { clase: 'tenue' })
-  const boton = el('button', { clase: 'btn primario' })
+  const boton = el('button', { clase: 'btn' })
+  const elegir = el('button', { clase: 'btn primario', onclick: async () => { const sub = await reg.pushManager.getSubscription(); if (sub) hojaElegirAvisos(sub, decir) } }, icono('avisos'), 'Elegir cuáles')
+  const decir = async (p) => {
+    const texto = '✓ ' + textoPreferencias(p) + '.'
+    estado.textContent = texto
+    // Una caja sin actualizar todavia manda todo: que no parezca que ya se aplico.
+    const viejas = (p.apagados || []).length || p.silencio ? await cajasSinEleccion() : []
+    if (viejas.length) estado.textContent = 'Elegiste: ' + textoPreferencias(p).replace(/^Te llegan/, 'que te lleguen') + '. Se aplica cuando se actualice la caja de ' + viejas.join(' y ') + '; hasta entonces te llegan todos.'
+  }
   const pintar = (sub) => {
-    estado.textContent = sub
-      ? (esEncargado() ? '✓ Te llegan los avisos del local: pedidos a proveedores, lo que hay que reponer, empleado que no llegó y problemas de la caja.' : '✓ Te llegan: el resumen de ayer cada mañana, faltante al cerrar la caja, ventas anuladas (y si alguien anula muchas), empleado que no llegó, caja cerrada o sin conexión, pedidos de anulación y pagos a proveedores del día' + (conClaude() ? ', y cuando una boleta que mandaste por Claude está para revisar.' : '.'))
-      : 'Activalas para enterarte cuando pasa algo importante, aunque no tengas la app abierta.'
+    if (sub) { decir({}); leerPreferencias(sub).then(decir).catch(() => { estado.textContent = '✓ Las notificaciones están activadas.' }) }
+    else estado.textContent = 'Activalas para enterarte cuando pasa algo importante, aunque no tengas la app abierta. Después elegís cuáles.'
     boton.textContent = sub ? 'Desactivar' : 'Activar notificaciones'
     boton.className = 'btn' + (sub ? '' : ' primario')
+    elegir.style.display = sub ? '' : 'none'
   }
   pintar(actual)
   boton.addEventListener('click', async () => {
@@ -604,13 +611,12 @@ async function panelNotificaciones () {
     if (permiso !== 'granted') return toast('Sin permiso para notificaciones. Se habilita en los ajustes del celular.', 'mal', 6)
     try {
       const nueva = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlBase64AUint8(data.datos.publica) })
-      const { error } = await S.sb.from('pos_suscripciones').upsert({ endpoint: nueva.endpoint, datos: nueva.toJSON(), email: S.email.toLowerCase() })
-      if (error) throw error
+      await guardarSuscripcion(nueva, {})
       pintar(nueva)
       toast('Listo: las notificaciones llegan a este ' + (esIOS ? 'celular' : 'dispositivo'), 'ok')
     } catch (err) { toast('No se pudo activar: ' + err.message, 'mal', 6) }
   })
-  caja.append(estado, boton)
+  caja.append(estado, el('div', { clase: 'chips' }, elegir, boton))
   return caja
 }
 

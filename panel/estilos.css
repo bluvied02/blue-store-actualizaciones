@@ -202,7 +202,7 @@ button.item:active, .item.tocable:active { background: var(--sup2); }
 .btn svg.ic { width: 18px; height: 18px; }
 .btn-ico { width: 40px; height: 40px; display: grid; place-items: center; border-radius: 11px; border: 1px solid var(--borde); background: var(--sup); color: var(--texto2); cursor: pointer; flex: none; }
 
-input[type=text], input[type=search], input[type=email], input[type=password], input[type=number], input[type=date], input[type=datetime-local], input[type=month], input[type=tel], select, textarea {
+input[type=text], input[type=search], input[type=email], input[type=password], input[type=number], input[type=date], input[type=time], input[type=datetime-local], input[type=month], input[type=tel], select, textarea {
   width: 100%; background: var(--sup); border: 1px solid var(--borde2); border-radius: 11px; padding: 11px 13px; outline: none; font-size: 16px; min-height: 46px; }
 input:focus, select:focus, textarea:focus { border-color: var(--acento); box-shadow: 0 0 0 3px var(--acento-suave); }
 label.campo, .campo { display: grid; gap: 5px; margin-bottom: 12px; font-size: 13px; color: var(--texto2); font-weight: 600; }
@@ -435,7 +435,7 @@ body::after { width: min(65vw, 350px); aspect-ratio: 1; left: 50%; top: 33%; tra
 .btn.grande { border-radius: 999px; }
 .btn-ico { background: var(--sup3); }
 input[type=text], input[type=search], input[type=email], input[type=password],
-input[type=number], input[type=date], input[type=tel], select, textarea {
+input[type=number], input[type=date], input[type=time], input[type=tel], select, textarea {
   background: var(--sup3); border-color: var(--borde2); border-radius: 16px; }
 .chip { border-radius: 999px; }
 
@@ -529,3 +529,35 @@ input[type=number], input[type=date], input[type=tel], select, textarea {
 .cartel-sucursal { display: flex; align-items: center; justify-content: space-between; gap: 10px; border: 2px solid var(--acento); }
 .cartel-sucursal .sub { display: block; font-size: 13px; color: var(--acento); }
 .cartel-sucursal b.grande { display: block; font-size: 21px; font-weight: 800; text-transform: uppercase; letter-spacing: .3px; margin: 0; }
+
+/* Inicio: para hacer hoy, objetivo y las sucursales lado a lado */
+.btn.liso { border: 0; background: none; box-shadow: none; color: var(--acento); }
+.para-hacer { margin-bottom: 4px; }
+.para-hacer .alertas + .btn, .para-hacer .alertas .btn.ancho { margin-bottom: 0; }
+.alerta-fila.ok .ico { background: var(--verde-suave); color: var(--verde); }
+.alerta-fila .dejar { flex: none; border: 0; background: none; color: var(--texto3); }
+.objetivo-linea { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.objetivo-linea b { font-size: 24px; }
+.objetivo-suc { margin-top: 10px; }
+.progreso { height: 10px; border-radius: 999px; background: var(--sup2); overflow: hidden; margin: 6px 0; }
+.progreso span { display: block; height: 100%; border-radius: 999px; background: var(--acento); }
+.progreso.listo span { background: var(--verde); }
+.lado-a-lado { overflow-x: auto; }
+.lado-a-lado table { width: 100%; border-collapse: collapse; }
+.lado-a-lado th[scope=row] { text-align: left; font-weight: 500; color: var(--texto2); font-size: 13.5px; }
+.lado-a-lado th[scope=col] .btn { padding: 4px 0; white-space: normal; text-align: right; justify-content: flex-end; }
+.lado-a-lado th, .lado-a-lado td { padding: 8px 0 8px 10px; border-top: 1px solid var(--borde); text-align: right; white-space: nowrap; font-size: 14.5px; font-variant-numeric: tabular-nums; }
+.lado-a-lado th:first-child { padding-left: 0; }
+.lado-a-lado thead th { border-top: 0; }
+
+/* Elegir avisos: un renglon con su llave */
+.llave { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 11px 0; border-top: 1px solid var(--borde); cursor: pointer; }
+.llave:first-child { border-top: 0; }
+.llave .izq { min-width: 0; }
+.llave b, .llave .sub { display: block; }
+.llave input { appearance: none; flex: none; width: 46px; height: 28px; border-radius: 999px; background: var(--sup3); border: 1px solid var(--borde); position: relative; cursor: pointer; transition: background .15s; padding: 0; margin: 0; }
+.llave input::after { content: ''; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.35); transition: transform .15s; }
+.llave input:checked { background: var(--acento); border-color: transparent; }
+.llave input:checked::after { transform: translateX(18px); }
+.llave input:focus-visible { outline: 2px solid var(--acento); outline-offset: 2px; }
+.kpis > .kpi:only-child { grid-column: 1 / -1; }

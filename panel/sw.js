@@ -9,7 +9,7 @@
 const ESPACIO = /\/paneles\//.test(self.registration.scope) ? new URL(self.registration.scope).pathname : ''
 const PREFIJO = ESPACIO ? 'cliente|' + ESPACIO + '|v' : 'bs-panel-v'
 const VERSION = PREFIJO + '13-47'
-const APP = ['./', 'index.html', 'estilos.css?v=13.47', 'app.js?v=13.47', 'lector.js?v=13.47', 'productos.js?v=13.47', 'perdidas.js?v=13.47', 'negocio.js?v=13.47', 'promociones.js?v=13.47', 'local.js?v=13.47', 'otros.js?v=13.47', 'claude.js?v=13.47', 'personal.js?v=13.47', 'configuracion.js?v=13.47', 'cierres.js?v=13.47', 'mayorista-calculo.js?v=13.47', 'mayorista.js?v=13.47', 'metricas-calculo.js?v=13.47', 'metricas.js?v=13.47', 'personal-calculo.js?v=13.47', 'manifest.webmanifest', 'icono-192.png', 'icono-512.png']
+const APP = ['./', 'index.html', 'estilos.css?v=13.48', 'app.js?v=13.48', 'lector.js?v=13.48', 'productos.js?v=13.48', 'perdidas.js?v=13.48', 'negocio.js?v=13.48', 'promociones.js?v=13.48', 'local.js?v=13.48', 'otros.js?v=13.48', 'claude.js?v=13.48', 'avisos.js?v=13.48', 'inicio.js?v=13.48', 'personal.js?v=13.48', 'configuracion.js?v=13.48', 'cierres.js?v=13.48', 'mayorista-calculo.js?v=13.48', 'mayorista.js?v=13.48', 'metricas-calculo.js?v=13.48', 'metricas.js?v=13.48', 'personal-calculo.js?v=13.48', 'manifest.webmanifest', 'icono-192.png', 'icono-512.png']
 // Las librerias van en un cache aparte que no se borra al actualizar la app:
 // el lector de codigos del iPhone (ZXing) se bajaba la primera vez y despues
 // de cada version nueva se perdia, y sin internet la camara no leia.
@@ -49,6 +49,9 @@ self.addEventListener('fetch', (ev) => {
   // Lo demas (la nube con los datos) pasa directo: los datos los guarda la app.
 })
 
+// La caja dice que abre cada aviso (d.ruta); esto es para las que no se actualizaron.
+const PANTALLA_DE = { pedido: 'reponer', reponer: 'reponer', encargo: 'encargos', pago: 'apagar', deuda: 'clientes', personal: 'personal', caja: 'caja', gasto: 'caja', semana: 'reportes' }
+
 self.addEventListener('push', (ev) => {
   let d = {}
   try { d = ev.data ? ev.data.json() : {} } catch (e) { d = { title: 'Aviso', body: ev.data ? ev.data.text() : '' } }
@@ -60,7 +63,7 @@ self.addEventListener('push', (ev) => {
     // Los avisos de pedidos abren Reponer, donde se manda en un toque; los
     // pedidos de la tienda online, Encargos.
     // Lo que trae 'ruta' abre eso mismo (la boleta que mandó Claude).
-    data: { url: /^#\/\w+(\?[\w=&%.~-]*)?$/.test(d.ruta || '') ? './' + d.ruta : d.tipo === 'pedido' ? './#/reponer' : d.tipo === 'encargo' ? './#/encargos' : './#/avisos' }
+    data: { url: /^#\/\w+(\?[\w=&%.~-]*)?$/.test(d.ruta || '') ? './' + d.ruta : './#/' + (PANTALLA_DE[d.tipo] || 'avisos') }
   }))
 })
 

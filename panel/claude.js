@@ -65,7 +65,7 @@ function leerRuta (hash) {
   const m = /^#\/(\w+)(?:\?(.*))?$/.exec(hash || '')
   if (!m || !SECCIONES[m[1]]) return null
   const q = new URLSearchParams(m[2] || '')
-  return { seccion: m[1], suc: q.get('suc') || '', producto: q.get('producto') || '', cliente: q.get('cliente') || '', boleta: q.get('boleta') || '', puntual: !!m[2] }
+  return { seccion: m[1], suc: q.get('suc') || '', producto: q.get('producto') || '', cliente: q.get('cliente') || '', boleta: q.get('boleta') || '', venta: q.get('venta') || '', puntual: !!m[2] }
 }
 
 function abrirRuta (hash) {
@@ -87,6 +87,7 @@ function abrirRuta (hash) {
   if (r.suc && r.suc !== S.sucursal) cambiarSucursalSinPintar(r.suc)
   ir(r.seccion, r.seccion === 'recibir' && r.boleta ? { boleta: r.boleta } : {}, true)
   if (S.seccion !== r.seccion) return true
+  if (r.seccion === 'ventas' && r.venta) abrirDelLink('ventas', S.sucursal, async (forzar) => { for (const k of ['ventas_hoy', 'ventas_ayer']) { const v = (datosDe(await leerDatos(k, forzar)) || []).find((x) => x.id === r.venta); if (v) return v } }, (v) => hojaVenta(v, S.sucursal), 'Esa venta no está entre las de hoy y ayer. Buscala por el día.')
   if (r.seccion === 'productos' && r.producto) abrirDelLink('productos', S.sucursal, async (forzar) => (await leerCatalogo(S.sucursal, forzar)).find((p) => p.id === r.producto), (p) => hojaProducto(p), 'Ese producto no está en ' + nombreSucursal(S.sucursal) + '. Si es nuevo, esperá un minuto a que lo suba la caja.')
   if (r.seccion === 'clientes' && r.cliente) abrirDelLink('clientes', S.sucursal, async (forzar) => (datosDe(await leerDatos('clientes', forzar)) || []).find((c) => c.id === r.cliente), (c) => hojaCliente(c), 'Ese cliente no está en ' + nombreSucursal(S.sucursal) + '. Si es nuevo, esperá un minuto a que lo suba la caja.')
   return true
@@ -172,7 +173,9 @@ const preguntasDelDia = () => [
 // --- la pantalla Claude --------------------------------------------------------------------
 
 const PUEDE_HACER = [
-  ['Mirar', 'ventas, caja, stock, clientes, pagos, reportes, personal y qué entró y salió de cada producto'],
+  ['Mirar', 'ventas, caja, stock, clientes, pagos, reportes, qué entró y salió de cada producto, lo que recibieron y a qué costo, y los avisos'],
+  ['Buscar', 'una venta de cualquier día: quién vendió algo, a qué hora y cómo se pagó'],
+  ['Personal', 'horas, sueldos y si faltó o sobró plata en las cajas de cada uno (solo mirar)'],
   ['Boletas', 'leer la foto, compararla con lo que recibieron y poner todos los costos juntos; si todavía no llegó, la deja en Recibir'],
   ['Productos', 'crear, cambiar uno o muchos juntos, hacer aumentos, promos y combos'],
   ['Mercadería', 'ajustar stock, cargar conteos y vencimientos y mandar pases a la otra sucursal'],
