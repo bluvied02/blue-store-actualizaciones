@@ -73,25 +73,33 @@
   }
 
   // Sin sesion en este navegador: el mismo usuario y contraseña del panel.
+  // Los empleados no tienen mail: escriben su usuario y el PIN de la caja, y por
+  // detras es la misma cuenta que arma la app del celular (app.js, entrar).
+  const DOMINIO_EMPLEADOS = 'empleados.pos.local'
   function entrar (sb, negocio) {
-    const email = el('input', { type: 'email', autocomplete: 'username', inputmode: 'email', id: 'email' })
+    const email = el('input', { type: 'text', autocomplete: 'username', autocapitalize: 'none', spellcheck: 'false', id: 'email' })
     const clave = el('input', { type: 'password', autocomplete: 'current-password', id: 'clave' })
     const error = el('p', { class: 'error', role: 'alert' })
     const boton = el('button', { class: 'primario', type: 'submit' }, 'Entrar')
     const form = el('form', {},
-      el('label', { for: 'email' }, 'Email'), email,
-      el('label', { for: 'clave' }, 'Contraseña'), clave,
+      el('label', { for: 'email' }, 'Email (o tu usuario de empleado)'), email,
+      el('label', { for: 'clave' }, 'Contraseña (o tu PIN de la caja)'), clave,
       error, el('div', { class: 'botones' }, boton))
     form.onsubmit = async (ev) => {
       ev.preventDefault()
+      const quien = email.value.trim().toLowerCase()
+      const esEmpleado = quien && !quien.includes('@')
+      if (esEmpleado && !/^[a-z0-9]{3,20}$/.test(quien)) { error.textContent = 'El usuario va sin espacios ni signos, como en la app del celular.'; return }
       boton.disabled = true
       error.textContent = ''
-      const { data, error: err } = await sb.auth.signInWithPassword({ email: email.value.trim(), password: clave.value })
+      const { data, error: err } = await sb.auth.signInWithPassword(esEmpleado
+        ? { email: quien + '@' + DOMINIO_EMPLEADOS, password: 'bs-pin-' + clave.value.trim() }
+        : { email: email.value.trim(), password: clave.value })
       boton.disabled = false
-      if (err || !data.session) { error.textContent = 'El email o la contraseña no son correctos.'; return }
+      if (err || !data.session) { error.textContent = esEmpleado ? 'El usuario o el PIN no son correctos.' : 'El email o la contraseña no son correctos.'; return }
       pedirPermiso(sb, negocio, data.session)
     }
-    mostrar(el('h1', {}, 'Entrá con tu usuario'), el('p', {}, 'Es el mismo usuario y contraseña del panel de ' + negocio + '.'), form)
+    mostrar(el('h1', {}, 'Entrá con tu usuario'), el('p', {}, 'Es el mismo usuario del panel de ' + negocio + '. Si sos empleado, tu usuario y el PIN de la caja.'), form)
     email.focus()
   }
 
@@ -123,7 +131,7 @@
     si.onclick = () => responder(true, [si, no])
     no.onclick = () => responder(false, [si, no])
     mostrar(
-      el('div', { class: 'quien' }, el('div', { class: 'logo', 'aria-hidden': 'true' }, app.slice(0, 1).toUpperCase()), el('div', {}, el('h1', {}, app + ' quiere usar ' + negocio), el('p', { class: 'chico' }, 'Con tu usuario ', el('b', {}, sesion.user.email)))),
+      el('div', { class: 'quien' }, el('div', { class: 'logo', 'aria-hidden': 'true' }, app.slice(0, 1).toUpperCase()), el('div', {}, el('h1', {}, app + ' quiere usar ' + negocio), el('p', { class: 'chico' }, 'Con tu usuario ', el('b', {}, String(sesion.user.email || '').replace('@' + DOMINIO_EMPLEADOS, ''))))),
       el('p', {}, 'Si autorizás, va a poder:'),
       el('ul', {},
         el('li', {}, 'Ver ventas, métricas, stock, productos, caja y A pagar de tus sucursales.'),
