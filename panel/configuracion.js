@@ -97,13 +97,18 @@ async function secRubrosGanancia () {
   const lista = datosDe(await leerDatos('rubros_ganancia'))
   if (!lista) return pintarSeccion('rubrosganancia', cabecera('Ganancia por rubro', nombreSucursal(S.sucursal)), el('div', { clase: 'tarjeta' }, vacio('La caja todavía no subió los rubros. Aparecen cuando se actualiza a la versión nueva.', 'productos')))
   const campos = {}
+  const redondeos = {}
+  // Una caja vieja no sabe redondear por rubro: ahí no se ofrece.
+  const conRedondeo = lista.some((r) => 'redondeo' in r)
   const busca = el('input', { type: 'search', placeholder: 'Buscar rubro…' })
   const zona = el('div', { clase: 'lista' })
   const pintar = () => {
     const filas = lista.filter((r) => !busca.value || coincide(r.ruta, busca.value))
     poner(zona, filas.length ? filas.map((r) => {
       const i = campos[r.id] || (campos[r.id] = el('input', { type: 'text', inputmode: 'decimal', valor: basisATexto(r.margenBasis), placeholder: 'heredado', estilo: { width: '90px', textAlign: 'right' } }))
-      return el('div', { clase: 'item' }, el('div', { clase: 'cuerpo' }, el('b', {}, r.ruta)), el('span', {}, i, ' %'))
+      const s = !conRedondeo ? null : redondeos[r.id] || (redondeos[r.id] = el('select', { 'aria-label': 'Redondeo de ' + r.ruta, estilo: { width: 'auto', minHeight: '36px', marginTop: '6px' } },
+        [['', r.padreId ? 'Redondeo: el de arriba' : 'Redondeo: a $50'], ['ninguno', 'Al peso'], ['decena', 'A $10'], ['cincuenta', 'A $50'], ['cien', 'A $100'], ['quinientos', 'A $500']].map(([v, t]) => el('option', { valor: v, selected: (r.redondeo || '') === v }, t))))
+      return el('div', { clase: 'item' }, el('div', { clase: 'cuerpo' }, el('b', {}, r.ruta), s ? el('div', {}, s) : null), el('span', {}, i, ' %'))
     }) : vacio('Ningún rubro coincide.', 'productos'))
   }
   busca.addEventListener('input', pintar)
@@ -116,12 +121,13 @@ async function secRubrosGanancia () {
         if (!i) continue
         const n = aBasis(i.value)
         if (Number.isNaN(n)) return toast('Revisá la ganancia de ' + r.ruta, 'mal')
-        if (n !== (r.margenBasis == null ? null : r.margenBasis)) margenes.push({ rubroId: r.id, margenBasis: n })
+        const red = redondeos[r.id] ? redondeos[r.id].value || null : undefined
+        if (n !== (r.margenBasis == null ? null : r.margenBasis) || (red !== undefined && red !== (r.redondeo || null))) margenes.push(Object.assign({ rubroId: r.id, margenBasis: n }, red !== undefined ? { redondeo: red } : {}))
       }
       if (!margenes.length) return toast('No cambiaste nada')
       await mandarOrden(S.sucursal, 'rubros_margen', { margenes }, { texto: 'Ganancia por rubro', alTerminar: refrescarSeccion })
     } }, 'Guardar')),
-    el('p', { clase: 'sub' }, 'Si un rubro tiene ganancia, cuando cambia el costo la caja propone el precio con esa ganancia (sobre el costo). Vacío: usa la del rubro de arriba o, si no tiene, la que ya tenía cada producto.'),
+    el('p', { clase: 'sub' }, 'Si un rubro tiene ganancia, cuando cambia el costo la caja propone el precio con esa ganancia (sobre el costo). Vacío: usa la del rubro de arriba o, si no tiene, la que ya tenía cada producto.' + (conRedondeo ? ' El redondeo es siempre para arriba.' : '')),
     el('div', { clase: 'buscador' }, icono('buscar'), busca),
     el('div', { clase: 'tarjeta sin-relleno' }, zona))
 }

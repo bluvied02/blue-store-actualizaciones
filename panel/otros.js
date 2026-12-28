@@ -43,6 +43,17 @@ async function secReponer () {
             el('button', { clase: 'btn chico', onclick: async () => { try { await navigator.clipboard.writeText(texto()); toast('Pedido copiado', 'ok') } catch (e) { toast('No se pudo copiar', 'mal') } } }, 'Copiar'),
             // Si ya hay un pedido armado de ese proveedor, la caja lo actualiza (no hace otro).
             g.proveedorId ? el('button', { clase: 'btn chico', onclick: () => guardarEnCaja(false) }, g.borrador ? 'Actualizar ' + g.borrador : 'Guardar pedido') : null)),
+        g.completar && g.completar.filas.length ? el('div', { clase: 'aviso alerta', estilo: { margin: '4px 16px 8px' } },
+          el('div', {}, 'No llega al pedido mínimo. Conviene sumar ' + g.completar.filas.map((f) => unidades(f.agregar) + ' ' + f.descripcion).join(', ') + '.'),
+          el('button', { clase: 'btn chico', estilo: { marginTop: '6px' }, onclick: () => {
+            for (const x of g.completar.filas) {
+              let f = g.filas.find((y) => y.productoId === x.productoId)
+              if (!f) g.filas.push(f = { productoId: x.productoId, descripcion: x.descripcion, codigo: x.codigo, stock: x.stock || 0, sugerido: 0 })
+              E.ajustes[clave(f)] = cant(f) + x.agregar
+            }
+            g.completar = null
+            pintar()
+          } }, 'Agregarlo')) : null,
         el('div', { clase: 'lista' }, filas.map((f) => {
           const inp = el('input', { type: 'text', inputmode: 'decimal', valor: unidades(cant(f)), estilo: { width: '76px', textAlign: 'right', minHeight: '40px', padding: '8px 10px' } })
           inp.addEventListener('input', () => { const n = aMilesimas(inp.value); if (Number.isFinite(n)) E.ajustes[clave(f)] = Math.max(0, n) })
@@ -531,8 +542,8 @@ async function secAvisos () {
   const anul = await leerDatos('anulaciones').catch(() => ({}))
   guardarLocal('bs.avisosVistos', new Date().toISOString())
   contarAvisos()
-  const tono = { cierre: 'mal', anulacion: 'alerta', pedido_anulacion: 'alerta', personal: 'mal', caja: 'mal', pago: 'alerta', resumen: 'info', sistema: 'alerta', descuento: 'alerta', reponer: 'info', pedido: 'info', gasto: 'alerta', stock: 'alerta', deuda: 'alerta', encargo: 'ok', boleta: 'info' }
-  const ico = { cierre: 'caja', anulacion: 'ventas', pedido_anulacion: 'ventas', personal: 'clientes', caja: 'caja', pago: 'apagar', resumen: 'reportes', sistema: 'nube', descuento: 'ventas', reponer: 'reponer', pedido: 'reponer', gasto: 'caja', stock: 'stock', deuda: 'clientes', encargo: 'pedidos', boleta: 'recibir' }
+  const tono = { cierre: 'mal', anulacion: 'alerta', pedido_anulacion: 'alerta', personal: 'mal', caja: 'mal', pago: 'alerta', resumen: 'info', sistema: 'alerta', descuento: 'alerta', reponer: 'info', pedido: 'info', gasto: 'alerta', stock: 'alerta', deuda: 'alerta', encargo: 'ok', boleta: 'info', recibida: 'info', quiebre: 'alerta' }
+  const ico = { cierre: 'caja', anulacion: 'ventas', pedido_anulacion: 'ventas', personal: 'clientes', caja: 'caja', pago: 'apagar', resumen: 'reportes', sistema: 'nube', descuento: 'ventas', reponer: 'reponer', pedido: 'reponer', gasto: 'caja', stock: 'stock', deuda: 'clientes', encargo: 'pedidos', boleta: 'recibir', recibida: 'recibir', quiebre: 'stock' }
   const pedidos = []
   for (const [id, f] of Object.entries(anul)) for (const p of f.datos || []) pedidos.push(Object.assign({ sucursalId: id, sucursal: f.nombre }, p))
   const bloques = []
@@ -628,6 +639,7 @@ function secAjustes () {
     cabecera('Ajustes', S.email),
     el('div', { clase: 'tarjeta' },
       el('div', { clase: 'fila' }, el('span', {}, 'Tema'), el('div', { clase: 'seg' }, [['auto', 'Automático'], ['light', 'Claro'], ['dark', 'Oscuro']].map(([id, t]) => el('button', { clase: tema === id ? 'activo' : '', onclick: () => { guardarLocal('bs.tema', id); aplicarTema(); secAjustes() } }, t)))),
+      el('div', { clase: 'fila' }, el('span', {}, 'Letra'), el('div', { clase: 'seg' }, [['', 'Normal'], ['grande', 'Grande'], ['enorme', 'Muy grande']].map(([id, t]) => el('button', { clase: leerLocal('bs.letra', '') === id ? 'activo' : '', onclick: () => { guardarLocal('bs.letra', id); aplicarTema(); secAjustes() } }, t)))),
       el('div', { clase: 'fila' }, el('span', {}, 'Accesos rápidos del inicio'), el('button', { clase: 'btn chico', onclick: () => hojaAccesos() }, 'Editar')),
       S.sucursales.length > 1 ? el('div', { clase: 'fila' }, el('span', {}, 'Sucursal'), el('button', { clase: 'btn chico', onclick: () => hojaSucursales() }, nombreSucursal(S.sucursal))) : null,
       el('div', { clase: 'fila' }, el('span', {}, 'Conexión y cajas'), el('button', { clase: 'btn chico', onclick: () => hojaConexion() }, S.enLinea ? 'Conectado' : 'Sin conexión'))),
@@ -785,22 +797,9 @@ async function secMandado () {
 
 seccion('mandado', { nombre: 'Lo que mandé', icono: 'historial', grupo: 'control', fn: secMandado })
 
-// --- MAS (celular) ---------------------------------------------------------------------------
-
-function secMas () {
-  const ids = ['metricas', 'reportes', 'clientes', 'encargos', 'mayorista', 'caja', 'gastos', 'contar', 'recibir', 'stock', 'perdidas', 'pasar', 'proveedores', 'personal', 'vencimientos', 'envases', 'rubrosganancia', 'medios', 'apagar', 'reponer', 'faltantes', 'promos', 'cierres', 'cierresemana', 'cierremes', 'historial', 'avisos', 'claude', 'mandado', 'ajustes']
-  pintarSeccion('mas',
-    cabecera('Más', S.negocio + (esEncargado() ? ' · encargado' : '')),
-    el('div', { clase: 'mas-grilla' }, ids.filter((id) => SECCIONES[id] && seccionPermitida(id)).map((id) => el('button', { clase: 'acceso', onclick: () => ir(id) },
-      el('span', { clase: 'ico' }, icono(SECCIONES[id].icono)), SECCIONES[id].nombre,
-      id === 'avisos' ? el('span', { clase: 'insignia', 'data-insignia': '', estilo: { display: 'none' } }) : null))))
-  contarAvisos()
-}
-
 seccion('reponer', { nombre: 'Reponer', icono: 'reponer', grupo: 'mercaderia', fn: secReponer })
 seccion('faltantes', { nombre: 'Faltantes', icono: 'faltantes', grupo: 'mercaderia', fn: secFaltantes })
 seccion('promos', { nombre: 'Promos', icono: 'promos', grupo: 'mercaderia', fn: secPromos })
 seccion('cierres', { nombre: 'Cierres de caja', icono: 'cierres', grupo: 'control', fn: secCierres })
 seccion('avisos', { nombre: 'Avisos', icono: 'avisos', grupo: 'control', fn: secAvisos })
 seccion('ajustes', { nombre: 'Ajustes', icono: 'ajustes', grupo: 'control', fn: secAjustes })
-seccion('mas', { nombre: 'Más', icono: 'mas', grupo: 'oculto', fn: secMas })

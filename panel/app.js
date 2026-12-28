@@ -45,7 +45,7 @@ const S = {
 // La version de la app. Al abrirla (o al volver a ella) se fija si hay una
 // nueva publicada y, si la hay, se recarga sola: en el iPhone la app queda
 // abierta en memoria y si no, seguiria la vieja por dias.
-const VERSION_APP = '13.48'
+const VERSION_APP = '13.49'
 const $app = document.getElementById('app')
 const $tooltip = document.getElementById('tooltip')
 
@@ -158,6 +158,8 @@ const ICONOS = {
   recibir: 'M3 7l9-4 9 4v10l-9 4-9-4z M3 7l9 4 9-4 M12 11v10 M8 13.5l4 2 4-2',
   pedidos: 'M6 3h12v18H6z M9 7h6 M9 11h6 M9 15h3 M15 15l1.5 1.5L19 13',
   foto: 'M4 7h3l2-3h6l2 3h3v12H4z M12 17a4 4 0 1 0 0-8 4 4 0 0 0 0 8z',
+  tienda: 'M3 3h2l2.5 12h11l2-8H6.2 M9 20.5a1 1 0 1 0 0-2 1 1 0 0 0 0 2z M17 20.5a1 1 0 1 0 0-2 1 1 0 0 0 0 2z',
+  microfono: 'M12 15a3.5 3.5 0 0 0 3.5-3.5v-5a3.5 3.5 0 0 0-7 0v5A3.5 3.5 0 0 0 12 15z M5 11.5a7 7 0 0 0 14 0 M12 18.5V22',
   reloj: 'M7 3h10 M7 21h10 M8 3c0 5 8 5 8 9s-8 4-8 9 M16 3c0 5-8 5-8 9s8 4 8 9'
 }
 function icono (nombre, clase) {
@@ -306,11 +308,47 @@ async function leerDatos (clave, forzar) {
   return leerDatosClave(clave, forzar)
 }
 
+// Con internet lento, el Inicio no espera: a los 0,9 segundos muestra lo ultimo
+// guardado en el celular y se actualiza solo cuando llega lo nuevo. Solo en el
+// Inicio: donde se cuenta o se cobra, siempre se espera el dato de ahora.
+const PACIENCIA_MS = 900
+async function sinEsperar (k, pedido) {
+  if (S.seccion !== 'inicio' || !S.main) return pedido
+  const LENTO = {}
+  let reloj = null
+  const primero = await Promise.race([pedido, new Promise((ok) => { reloj = setTimeout(() => ok(LENTO), PACIENCIA_MS) })])
+  clearTimeout(reloj)
+  if (primero !== LENTO) return primero
+  const g = await DB.get(k)
+  if (!g) return pedido
+  S.llegando = (S.llegando || 0) + 1
+  pintarActualizando()
+  pedido.catch(() => {}).finally(() => {
+    S.llegando--
+    if (S.llegando) return
+    pintarActualizando()
+    // Si esta escribiendo o con una hoja abierta no se le cambia la pantalla.
+    const escribe = document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)
+    if (S.seccion === 'inicio' && !S.hojas.length && !escribe && !document.querySelector('.busqueda-global')) { S.params = Object.assign({}, S.params, { mantenerScroll: true }); render() }
+  })
+  return g.v
+}
+function pintarActualizando () {
+  let n = document.querySelector('.actualizando')
+  if (!S.llegando) { if (n) n.remove(); return }
+  if (!n) document.body.append(el('div', { clase: 'actualizando', role: 'status' }, 'Actualizando…'))
+}
+
 // Lee una clave de pos_datos de todas las sucursales: { sucursalId: fila }.
 async function leerDatosClave (clave, forzar) {
   const k = 'd:' + clave
   const c = S.cache[k]
   if (!forzar && c && Date.now() - c.t < 45000) return c.v
+  const pedido = pedirDatosClave(clave)
+  return forzar ? pedido : sinEsperar(k, pedido)
+}
+async function pedirDatosClave (clave) {
+  const k = 'd:' + clave
   try {
     const { data, error } = await S.sb.from('pos_datos').select('sucursal_id,nombre,actualizado,datos').eq('clave', clave)
     if (error) throw error
@@ -333,6 +371,10 @@ const datosDe = (v, suc) => ((v && v[suc || S.sucursal]) || {}).datos
 async function leerResumen (forzar) {
   const c = S.cache.resumen
   if (!forzar && c && Date.now() - c.t < 20000) return c.v
+  const pedido = pedirResumen()
+  return forzar ? pedido : sinEsperar('resumen', pedido)
+}
+async function pedirResumen () {
   try {
     // Encargados y empleados ven la lista de sucursales, sin lo vendido (ver
     // docs/panel-supabase-seguridad.sql). Si ese SQL todavia no se corrio, se
@@ -408,7 +450,7 @@ async function buscarCodigo (codigo, sucursalId) {
 // --- las ordenes (lo que se le pide a la caja) --------------------------------------
 
 const NOMBRE_ORDEN = {
-  objetivo_ventas: 'Objetivo de ventas',
+  objetivo_ventas: 'Objetivo de ventas', comprobante_ver: 'Ver un comprobante',
   empleado_celular: 'Celular de un empleado',
   reporte: 'Reporte',
   cierre_semana_previsualizar: 'Calcular cierre semanal', cierre_semana_mercadopago: 'Mercado Pago', cierre_mes_previsualizar: 'Calcular cierre mensual',
@@ -430,6 +472,7 @@ const NOMBRE_ORDEN = {
   recepcion_borrador: 'Boleta para revisar', recepcion_borrador_quitar: 'Boleta descartada', precio_revisar: 'Precio revisado', aumento_deshacer: 'Aumento deshecho',
   producto_codigo: 'Código de barras', productos_proveedor: 'Proveedor de productos', devolucion: 'Devolución', remito_foto: 'Foto del remito',
   deuda_pago_anular: 'Pago a proveedor anulado', cliente_pago_anular: 'Pago de cliente anulado', cierre_semana_cerrar: 'Cierre semanal', cierre_mes_cerrar: 'Cierre mensual', socios_guardar: 'Socios',
+  produccion_pagar: 'Pago a la producción', produccion_pago_anular: 'Pago a la producción anulado', produccion_ajustar: 'Cuenta de producción', recepcion_proveedor: 'Proveedor de una recepción', lista_proveedor: 'Lista de precios de un proveedor',
   tienda_config: 'Tienda online', tienda_ocultar: 'Productos de la tienda',
   envases_config: 'Envases', medios_config: 'Medios de pago', rubros_margen: 'Ganancia por rubro'
 }
@@ -454,6 +497,9 @@ function anotarHecha (o, r) {
   const res = r.resultado || {}
   // Un PIN no queda guardado en el historial del celular.
   if (o && o.datos && o.datos.pin) o = Object.assign({}, o, { datos: Object.assign({}, o.datos, { pin: null }) })
+  // Las consultas no son algo que se mando, y las fotos ya estan en la nube.
+  if (o && ORDENES_SIN_MOSTRAR.includes(o.tipo)) return
+  if (o && o.datos && (o.datos.imagen || o.datos.foto)) o = Object.assign({}, o, { datos: Object.assign({}, o.datos, { imagen: undefined, foto: undefined }) })
   S.hechas = [Object.assign({}, o, { estado: r.estado, mensaje: res.mensaje || '', error: res.error || '', terminada: new Date().toISOString() })]
     .concat((S.hechas || []).filter((x) => x.id !== o.id)).slice(0, 150)
   DB.set('hechas', S.hechas)
@@ -651,10 +697,16 @@ async function arrancar () {
   const base = 'https://' + S.proyecto + '.supabase.co'
   let conf = leerLocal('bs.config', null)
   try {
-    const r = await fetch(base + '/storage/v1/object/public/panel/config.json', { cache: 'no-store' })
-    if (!r.ok) throw new Error('Falta publicar la página desde la caja (' + r.status + ').')
-    conf = await r.json()
-    guardarLocal('bs.config', conf)
+    const bajar = fetch(base + '/storage/v1/object/public/panel/config.json', { cache: 'no-store' }).then(async (r) => {
+      if (!r.ok) throw new Error('Falta publicar la página desde la caja (' + r.status + ').')
+      const nueva = await r.json()
+      guardarLocal('bs.config', nueva)
+      return nueva
+    })
+    // Ya se abrio antes: con internet lento se sigue con lo guardado.
+    const guardada = conf
+    conf = guardada ? await Promise.race([bajar, new Promise((ok) => setTimeout(() => ok(guardada), 1200))]) : await bajar
+    bajar.catch(() => {})
   } catch (err) {
     // Sin internet se arranca igual con lo guardado.
     if (!conf) return pantallaMensaje('Sin conexión', 'Para entrar la primera vez hace falta internet. ' + (err.message || ''), true)
@@ -786,6 +838,8 @@ async function entrarAlPanel (sesion) {
     S.empleado = S.rol === 'empleado' ? leerLocal('bs.empleado', null) : null
   }
   await cargarCola()
+  // La lista de sucursales se pide a la vez que el permiso (antes, una atras de otra).
+  const pedidas = leerResumen().catch(() => [])
   // Sin internet se entra con lo guardado; el permiso se revisa al volver.
   try {
     const { data: admin, error } = await S.sb.from('pos_admins').select('email').limit(1)
@@ -797,7 +851,8 @@ async function entrarAlPanel (sesion) {
     if (!esDeRed(err) || leerLocal('bs.admin', '') !== S.email) return pantallaMensaje('Sin conexión', 'No se pudo revisar tu usuario. Probá de nuevo con internet.', true)
     S.enLinea = false
   }
-  const filas = await leerResumen().catch(() => [])
+  const filas = await pedidas
+  S.conProduccion = filas.some((f) => f.datos && f.datos.produccion)
   S.sucursales = filas.map((f) => ({ id: f.sucursal_id, nombre: f.nombre })).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'))
   S.sucursal = leerLocal('bs.sucursal', '') || ''
   if (!S.sucursales.some((x) => x.id === S.sucursal)) S.sucursal = S.sucursales[0] ? S.sucursales[0].id : ''
@@ -826,6 +881,7 @@ async function entrarAlPanel (sesion) {
   setInterval(() => { if (S.cola.length) vaciarCola() }, 30000)
   vaciarCola()
   contarAvisos()
+  setTimeout(anunciarCelular, 4000)
 }
 
 // --- salir, permiso y el PIN para abrir la app ---------------------------------------
@@ -843,6 +899,8 @@ async function salirDelTodo () {
       await sub.unsubscribe()
     }
   } catch (e) { /* sigue igual */ }
+  // Este celular deja de figurar en la lista de conectados.
+  try { if (navigator.onLine) await Promise.race([S.sb.auth.updateUser({ data: { [esteCelular()]: null } }), new Promise((r) => setTimeout(r, 2000))]) } catch (e) { /* queda en la lista con su ultima vez */ }
   try { await S.sb.auth.signOut() } catch (e) { /* sin internet */ }
   S.cola = []; S.fallidas = []; S.hechas = []; S.esperando = new Map(); S.cache = {}; S.listas = {}; S.pasar = null
   try {
@@ -860,6 +918,7 @@ async function salirDelTodo () {
 async function revisarPermiso () {
   if (!S.sb || !navigator.onLine || Date.now() - (S.permisoRevisado || 0) < 5 * 60000) return
   S.permisoRevisado = Date.now()
+  anunciarCelular()
   try {
     const { data, error } = await S.sb.from('pos_admins').select('email').limit(1)
     if (error || !data) return
@@ -913,7 +972,7 @@ function seccion (id, def) { SECCIONES[id] = def }
 // Dueño o encargado. El encargado ve lo del local; la plata, los costos y los
 // precios son del dueño. (La caja revisa lo mismo antes de aplicar cada orden.)
 // (Vencimientos y Pérdidas los ve tambien el encargado, sin lo que cuesta.)
-const SOLO_DUENIO = ['empleado', 'cierresemana', 'cierremes', 'envases', 'medios', 'rubrosganancia', 'personal', 'reportes', 'caja', 'gastos', 'apagar', 'proveedores', 'promos', 'cierres', 'historial', 'ventas', 'mayorista', 'metricas', 'claude']
+const SOLO_DUENIO = ['empleado', 'cierresemana', 'cierremes', 'envases', 'medios', 'rubrosganancia', 'personal', 'reportes', 'caja', 'gastos', 'apagar', 'proveedores', 'promos', 'cierres', 'historial', 'ventas', 'mayorista', 'metricas', 'claude', 'tienda', 'produccion']
 const PERMISOS_ENCARGADO = ['verStock', 'ajustarStock', 'contar', 'recibir', 'pasar', 'clientes', 'productoNuevo', 'fotos', 'pedidosClientes', 'vender']
 // El empleado: vender, contar stock y recibir mercaderia, nada mas (y solo con el turno abierto).
 const PERMISOS_EMPLEADO = ['contar', 'vender', 'recibir']
@@ -924,7 +983,8 @@ function puede (permiso) {
   if (esEmpleado()) return PERMISOS_EMPLEADO.includes(permiso)
   return !esEncargado() || PERMISOS_ENCARGADO.includes(permiso)
 }
-const seccionPermitida = (id) => esEmpleado() ? SECCIONES_EMPLEADO.includes(id) : (!esEncargado() || !SOLO_DUENIO.includes(id))
+// La cuenta de produccion solo tiene sentido donde hay produccion propia.
+const seccionPermitida = (id) => id === 'produccion' && !S.conProduccion ? false : esEmpleado() ? SECCIONES_EMPLEADO.includes(id) : (!esEncargado() || !SOLO_DUENIO.includes(id))
 
 const GRUPOS = [['principal', ''], ['negocio', 'Negocio'], ['mercaderia', 'Mercadería'], ['control', 'Control']]
 const ABAJO = ['inicio', 'vender', 'escanear', 'ventas', 'mas']
@@ -1157,7 +1217,11 @@ const ACCESOS = {
   cierremes: { nombre: 'Cerrar mes', icono: 'cierres', fn: () => ir('cierremes') },
   vencimientos: { nombre: 'Vencimientos', icono: 'reloj', fn: () => ir('vencimientos') },
   mandado: { nombre: 'Lo que mandé', icono: 'historial', fn: () => ir('mandado') },
-  claude: { nombre: 'Claude', icono: 'claude', fn: () => ir('claude') }
+  claude: { nombre: 'Claude', icono: 'claude', fn: () => ir('claude') },
+  tienda: { nombre: 'Tienda online', icono: 'tienda', fn: () => ir('tienda') },
+  fotos: { nombre: 'Fotos', icono: 'foto', fn: () => ir('fotos') },
+  recibir: { nombre: 'Recibir', icono: 'recibir', fn: () => ir('recibir') },
+  contar: { nombre: 'Contar', icono: 'contar', fn: () => ir('contar') }
 }
 const ACCESOS_DE_FABRICA = ['escanear', 'nuevoProducto', 'stock', 'perdidas', 'clientes', 'caja', 'ventas', 'reportes', 'gastos']
 const accesosElegidos = () => (leerLocal('bs.accesos', null) || ACCESOS_DE_FABRICA).filter((k) => ACCESOS[k] && seccionPermitida(k) && (k !== 'claude' || conClaude()))
@@ -1232,7 +1296,7 @@ async function abrirBuscador (inicial) {
   const cerrar = () => { caja.remove(); if (history.state && history.state.buscar) { S.ignorarPop++; history.back() } }
   const caja = el('div', { clase: 'busqueda-global', role: 'dialog', 'aria-label': 'Buscar' },
     el('div', { clase: 'cab' },
-      el('div', { clase: 'buscador', estilo: { flex: '1', margin: 0 } }, icono('buscar'), input),
+      el('div', { clase: 'buscador', estilo: { flex: '1', margin: 0 } }, icono('buscar'), input, botonVoz(input)),
       el('button', { clase: 'btn-ico', 'aria-label': 'Escanear', onclick: () => { cerrar(); escanearYAbrir() } }, icono('escanear')),
       el('button', { clase: 'btn chico', estilo: { border: 0 }, onclick: cerrar }, 'Cerrar')),
     res)
@@ -1275,6 +1339,12 @@ async function abrirBuscador (inicial) {
     const provs = d.prov.filter((p) => coincide(p.nombre + ' ' + (p.telefono || '') + ' ' + (p.cuit || ''), q)).slice(0, 4)
     if (provs.length) grupos.push(['Proveedores', provs.map((p) => el('button', { clase: 'item', onclick: () => { cerrar(); hojaProveedor(p) } },
       el('div', { clase: 'cuerpo' }, el('b', {}, p.nombre), el('div', { clase: 'sub' }, (p.productos || 0) + ' productos' + (p.deuda ? ' · le debés ' + plata(p.deuda) : ''))), icono('flecha')))])
+    if (!esCodigo && !esTicket) {
+      const deMas = buscarEnMas(q)
+      const pant = deMas.ids.slice(0, 4).map((id) => [SECCIONES[id].nombre, id])
+      const filas = deMas.tareas.slice(0, 4).concat(pant).slice(0, 5)
+      if (filas.length) grupos.push(['En la app', filas.map((t) => filaTarea(t, cerrar))])
+    }
     if (ventas.length && !esTicket) grupos.push(['Ventas', ventas.map((v) => itemVenta(v, () => { cerrar(); hojaVenta(v, S.sucursal) }))])
     poner(res, grupos.length
       ? grupos.map(([t, items]) => [el('h3', {}, t), el('div', { clase: 'tarjeta sin-relleno' }, el('div', { clase: 'lista' }, items))])
@@ -1292,6 +1362,7 @@ function aplicarTema () {
   const hora = new Date().getHours()
   const tema = t === 'auto' ? (hora >= 7 && hora < 20 ? 'light' : 'dark') : t
   document.documentElement.setAttribute('data-theme', tema)
+  document.documentElement.style.setProperty('--letra', String({ grande: 1.13, enorme: 1.27 }[leerLocal('bs.letra', '')] || 1))
   const barraNavegador = document.querySelector('meta[name="theme-color"]')
   if (barraNavegador) barraNavegador.content = tema === 'dark' ? '#0a0c0f' : '#e3edf5'
   // En equipos de poca memoria se evitan varias capas de desenfoque.

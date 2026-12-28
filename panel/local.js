@@ -54,7 +54,7 @@ function buscadorParaAgregar (lista, alElegir) {
     const filas = lista.filter((p) => p.activo !== false && coincide(p.descripcion + ' ' + (p.codigos || []).join(' '), q)).slice(0, 12)
     poner(resultados, filas.length ? filas.map((p) => itemProducto(p, () => { busca.value = ''; tarjeta.style.display = 'none'; alElegir(p) })) : vacio('Nada coincide.', 'buscar'))
   })
-  return [el('div', { clase: 'buscador' }, icono('buscar'), busca), tarjeta]
+  return [el('div', { clase: 'buscador' }, icono('buscar'), busca, botonVoz(busca)), tarjeta]
 }
 
 // --- CONTAR STOCK -----------------------------------------------------------------------
@@ -248,15 +248,21 @@ function confirmarSucursalRecibir (suc, que, extra) {
   })
 }
 
+const OTRO_PROVEEDOR = '_otro'
 async function secRecibir (params) {
   if (!S.sucursal) return pintarSeccion('recibir', cabecera('Recibir mercadería'), el('div', { clase: 'tarjeta' }, vacio('Todavía no hay sucursales conectadas.', 'proveedores')))
   const suc = S.sucursal
-  // El empleado recibe solo con el turno iniciado: lo que llego, sin plata,
-  // sin proveedor ni pedido y sin crear productos.
+  // El empleado recibe solo con el turno iniciado: lo que llego y de quien,
+  // sin plata, sin pedido y sin crear productos.
   const emp = esEmpleado()
   if (emp && !(await estadoTurno()).puede) return pintarSeccion('recibir', cabecera('Recibir mercadería'), avisoSinTurno())
   const [lista, provs, peds, borradoresD] = await Promise.all([leerCatalogo(suc), emp ? {} : leerDatos('proveedores').catch(() => ({})), emp ? {} : leerDatos('pedidos_compra').catch(() => ({})), S.rol === 'duenio' ? leerDatos('recepcion_borradores').catch(() => ({})) : Promise.resolve({})])
-  const proveedores = (datosDe(provs, suc) || []).slice().sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'))
+  // Al empleado le llegan solo los nombres (con lo de vender).
+  const provsEmp = emp ? (datosDe(await leerDatos('venta_celular').catch(() => ({})), suc) || {}).proveedores : null
+  const proveedores = ((emp ? provsEmp : datosDe(provs, suc)) || []).slice().sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'))
+  // Crear el proveedor al recibir lo sabe hacer la caja desde la 0.94. Una mas
+  // vieja la guardaria "Sin proveedor" y sin la deuda, sin avisar: no se ofrece.
+  const sabeOtro = emp ? Array.isArray(provsEmp) : proveedores.some((x) => x.alta || Array.isArray(x.diasLlegada)) || await cajaGuardaComprobantes(suc)
   const borradores = S.rol === 'duenio' ? (datosDe(borradoresD, suc) || []).filter((b) => b.estado === 'pendiente') : []
   const conCostos = puede('verCostos')
   const L = listaEscaneada('bs.recibir.' + suc, recepcionVacia)
@@ -304,7 +310,12 @@ async function secRecibir (params) {
   // Si el pedido elegido ya no esta pendiente (lo recibio otro), se suelta.
   if (R.pedidoId && !pedidos.some((y) => y.id === R.pedidoId)) { R.pedidoId = ''; R.pedidoNumero = ''; R.resto = false; L.guardar() }
 
-  const prov = el('select', {}, el('option', { valor: '' }, '— sin proveedor —'), proveedores.map((x) => el('option', { valor: x.id, selected: x.id === R.proveedorId }, x.nombre)))
+  if (!sabeOtro && R.proveedorId === OTRO_PROVEEDOR) { R.proveedorId = ''; L.guardar() }
+  const prov = el('select', {}, el('option', { valor: '' }, '— elegí el proveedor —'), proveedores.map((x) => el('option', { valor: x.id, selected: x.id === R.proveedorId }, x.nombre)),
+    sabeOtro ? el('option', { valor: OTRO_PROVEEDOR, selected: R.proveedorId === OTRO_PROVEEDOR }, 'Otro: no está en la lista') : null)
+  const otroProv = el('input', { type: 'text', maxlength: '80', valor: R.proveedorNuevo || '', placeholder: 'Nombre del proveedor' })
+  otroProv.addEventListener('input', () => { R.proveedorNuevo = otroProv.value; L.guardar() })
+  const campoOtro = el('label', { clase: 'campo', estilo: { display: R.proveedorId === OTRO_PROVEEDOR ? '' : 'none' } }, 'Cómo se llama', otroProv)
   const numero = el('input', { type: 'text', valor: R.numero || '', placeholder: 'Opcional', maxlength: '40' })
   // Que se hace con la plata: nada, anotarlo en A pagar, o ya se pago (al contado).
   if (!R.pago) R.pago = R.aPagar ? 'apagar' : 'nada'
@@ -324,6 +335,8 @@ async function secRecibir (params) {
   R.sinReconocer = R.sinReconocer || []
   prov.addEventListener('change', () => {
     R.proveedorId = prov.value
+    campoOtro.style.display = R.proveedorId === OTRO_PROVEEDOR ? '' : 'none'
+    if (R.proveedorId === OTRO_PROVEEDOR) otroProv.focus()
     if (R.pedidoId && !pendientes().some((x) => x.id === R.pedidoId)) { R.pedidoId = ''; R.pedidoNumero = ''; R.resto = false }
     pintar()
   })
@@ -350,7 +363,9 @@ async function secRecibir (params) {
     R.pedidoNumero = ''
     R.resto = false
     R.borradorId = b.id
-    R.proveedorId = b.proveedorId || ''
+    // Un proveedor que no esta cargado: queda escrito el nombre de la boleta.
+    R.proveedorId = b.proveedorId || (b.proveedorTexto && sabeOtro ? OTRO_PROVEEDOR : '')
+    R.proveedorNuevo = b.proveedorId ? '' : b.proveedorTexto || ''
     R.numero = (b.documento || {}).numero || ''
     R.boleta = conCostos ? (b.documento || {}).total || null : null
     for (const x of b.lineas || []) {
@@ -509,7 +524,7 @@ async function secRecibir (params) {
       let url
       try { url = await achicarFoto(archivo, 1600) } catch (err) { return toast(err.message, 'mal') }
       toast('Le mandé la foto a la caja: la lee en menos de un minuto.', '', 5)
-      await mandarOrden(suc, 'remito_foto', { imagen: url.split(',')[1], proveedorId: R.proveedorId || null }, {
+      await mandarOrden(suc, 'remito_foto', { imagen: url.split(',')[1], proveedorId: R.proveedorId === OTRO_PROVEEDOR ? null : R.proveedorId || null }, {
         texto: 'Leer el remito', callado: true, silencioso: true,
         alTerminar: (r) => {
           const res = r.resultado || {}
@@ -559,9 +574,18 @@ async function secRecibir (params) {
     if (!lineas.length) return toast('Todavía no cargaste nada', 'mal')
     const sinUnidades = lineas.find((l) => l.porCaja && !(l.unidadesCaja > 1))
     if (sinUnidades) return toast('Falta cuántas trae la caja de ' + sinUnidades.descripcion, 'mal')
+    // Sin proveedor despues no se sabe de quien es. Una caja que todavia no
+    // manda la lista al empleado no lo puede pedir.
+    const esOtro = R.proveedorId === OTRO_PROVEEDOR
+    const elegidoProv = proveedores.find((x) => x.id === R.proveedorId)
+    if ((proveedores.length || !emp) && !elegidoProv && !(esOtro && String(R.proveedorNuevo || '').trim().length > 1)) {
+      toast(esOtro ? 'Escribí el nombre del proveedor' : 'Falta elegir el proveedor' + (sabeOtro ? '' : '. Si no está en la lista, primero hay que crearlo en Proveedores.'), 'mal', sabeOtro ? 3 : 6)
+      ;(esOtro ? otroProv : prov).scrollIntoView({ block: 'center' })
+      return (esOtro ? otroProv : prov).focus()
+    }
     const t = total()
     const importe = R.boleta || t
-    const nombreProv = R.proveedorId ? (proveedores.find((x) => x.id === R.proveedorId) || {}).nombre : ''
+    const nombreProv = esOtro ? R.proveedorNuevo.trim() : (elegidoProv || {}).nombre || ''
     // Hay pedidos esperando y no se cargo desde ahi: ¿es uno de esos?
     const espera = pendientes()
     let pedidoId = R.pedidoId
@@ -581,13 +605,14 @@ async function secRecibir (params) {
     const dePlata = conCostos && R.proveedorId && importe > 0
     // Se pregunta con la sucursal bien grande: una recepcion cargada en la
     // sucursal equivocada suma el stock en el otro local (paso 08-12).
-    if (!(await confirmarSucursalRecibir(suc, lineas.length + ' productos' + (nombreProv ? ' de ' + nombreProv : '') + (pedidoId ? ' (pedido ' + pedidoNumero + ')' : ''),
+    if (!(await confirmarSucursalRecibir(suc, lineas.length + (lineas.length === 1 ? ' producto' : ' productos') + (nombreProv ? ' de ' + nombreProv : '') + (pedidoId ? ' (pedido ' + pedidoNumero + ')' : ''),
       dePlata && R.pago === 'apagar' ? 'Se anota ' + plata(importe) + ' en A pagar.' : dePlata && R.pago === 'pagado' ? 'Se anota ' + plata(importe) + ' como pagado al contado.' : ''))) return
     await mandarOrden(suc, 'recepcion', {
       borradorId: R.borradorId || null,
       pedidoId: pedidoId || null,
       resto: !!(R.pedidoId && R.resto),
-      proveedorId: R.proveedorId || null,
+      proveedorId: esOtro ? null : R.proveedorId || null,
+      proveedorNuevo: esOtro ? R.proveedorNuevo.trim() : undefined,
       numero: R.numero || '',
       ts: new Date().toISOString(),
       lineas: lineas.map((l) => Object.assign(l.nuevo ? { nuevo: l.nuevo } : { productoId: l.productoId }, { cantidad: l.cantidad, costoUnit: conCostos && l.costoUnit > 0 ? l.costoUnit : null, vence: l.vence || '' },
@@ -622,7 +647,8 @@ async function secRecibir (params) {
             } }, 'Descartar')))
       }))) : null,
     el('div', { clase: 'tarjeta' },
-      emp ? null : el('label', { clase: 'campo' }, 'Proveedor', prov),
+      proveedores.length || !emp ? el('label', { clase: 'campo' }, 'Proveedor (obligatorio)', prov) : null,
+      campoOtro,
       el('label', { clase: 'campo' }, 'Número de remito o factura', numero)),
     zonaPedido,
     el('div', { clase: 'fila', estilo: { gap: '8px', marginBottom: '10px' } },

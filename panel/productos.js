@@ -233,7 +233,7 @@ async function secProductos (params) {
       el('button', { clase: 'btn primario', onclick: () => hojaNuevoProducto({}) }, icono('sumar'), 'Nuevo')),
     pendientesPrecio.length ? el('div', { clase: 'alerta-fila alerta', onclick: () => hojaPreciosPendientes(), estilo: { marginBottom: '10px' } },
       el('span', { clase: 'ico' }, icono('gastos')), el('div', { clase: 'txt' }, el('b', {}, pendientesPrecio.length + (pendientesPrecio.length === 1 ? ' precio para revisar' : ' precios para revisar')), el('span', { clase: 'sub' }, 'Subió el costo al recibir: decidí si cambiás el precio')), icono('flecha')) : null,
-    el('div', { clase: 'buscador' }, icono('buscar'), busca,
+    el('div', { clase: 'buscador' }, icono('buscar'), busca, botonVoz(busca),
       el('button', { clase: 'btn-ico', 'aria-label': 'Escanear', onclick: async () => { const c = await leerCodigo({ titulo: 'Buscar por código' }); if (c) { E.busca = c; busca.value = c; pintar(); const p = lista.find((x) => (x.codigos || []).includes(c)); if (p) hojaProducto(p); else hojaNoEncontrado(c) } } }, icono('escanear'))),
     filtrosZona,
     el('details', { clase: 'detalles' }, el('summary', {}, 'Ordenar, familia, proveedor y aumentos'),
@@ -848,6 +848,14 @@ async function secStock () {
         : vacio(q ? 'No hay productos con esa búsqueda.' : 'No hay productos en esta categoría.', 'stock'),
       filas.length > limite ? el('button', { clase: 'btn ancho', onclick: () => { limite += 100; pintar() } }, 'Ver más (' + (filas.length - limite) + ')') : null)
   }
+  const listaStock = () => {
+    const filas = productos.filter((p) => (V.filtro === 'todos' || (V.filtro === 'negativo' && p.stock < 0) || (V.filtro === 'cero' && p.stock === 0) || (V.filtro === 'con' && p.stock > 0)) && (!V.busca.trim() || coincide(p.descripcion + ' ' + (p.codigos || []).join(' '), V.busca)))
+      .sort((a, b) => a.descripcion.localeCompare(b.descripcion, 'es'))
+    const cols = [{ t: 'Producto', ancho: 40 }, { t: 'Código', ancho: 17 }, { t: 'Familia', ancho: 20 }, { t: 'Stock', tipo: 'numero' }, { t: 'Precio', tipo: 'plata' }]
+    if (esDuenio) cols.push({ t: 'Costo', tipo: 'plata' }, { t: 'Vale al costo', tipo: 'plata' })
+    const vale = (p) => (p.stock > 0 ? valorDe(p) : 0)
+    return { titulo: 'Stock', sub: nombreSucursal(S.sucursal), columnas: cols, filas: filas.map((p) => [p.descripcion, (p.codigos || [])[0] || '', p.familia || p.rubro || '', deStock(p.stock), p.precio].concat(esDuenio ? [p.costo || 0, vale(p)] : [])), total: esDuenio ? ['Total', '', '', '', '', '', filas.reduce((s, p) => s + vale(p), 0)] : null }
+  }
   busca.addEventListener('input', () => { V.busca = busca.value; limite = 80; pintar() })
   pintarFiltros()
   pintar()
@@ -879,9 +887,9 @@ async function secStock () {
       if (r.producto) hojaAjusteStock(r.producto)
       else hojaNoEncontrado(c, r.enOtra)
     } }, icono('escanear'), 'Escanear producto'),
-    el('div', { clase: 'buscador' }, icono('buscar'), busca),
+    el('div', { clase: 'buscador' }, icono('buscar'), busca, botonVoz(busca)),
     filtros,
-    titulo,
+    el('div', { clase: 'tarjeta-cab' }, titulo, botonBajar(listaStock)),
     el('div', { clase: 'tarjeta sin-relleno' }, zona),
     el('h3', {}, 'Últimos ajustes'),
     el('div', { clase: 'tarjeta sin-relleno' }, ajustes.length ? el('div', { clase: 'lista' }, ajustes.map(itemAuditoria)) : vacio('Todavía no hay ajustes registrados.', 'historial')))

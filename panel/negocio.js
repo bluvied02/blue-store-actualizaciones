@@ -128,6 +128,15 @@ function hojaAnularVenta (v, suc) {
 // hace 14 dias, una clave por dia ('ventas_dia:AAAA-MM-DD'); un dia mas viejo
 // se le pide a la caja (tarda hasta un minuto). Devuelve { lista, actualizado }
 // o { esperando } / { error }.
+// Con una hoja abierta (mirando un ticket) espera a que la cierre.
+function repintarVentas () {
+  if (S.seccion !== 'ventas') return
+  if (S.hojas.length) { setTimeout(repintarVentas, 2000); return }
+  S.params = Object.assign({}, S.params, { mantenerScroll: true })
+  render()
+}
+const TANDA_DIAS = 8
+const MAX_DIAS_VENTAS = 31
 async function ventasDeUnDia (suc, dia, hoyCaja) {
   if (dia === hoyCaja || dia === sumarDias(hoyCaja, -1)) {
     const d = await leerDatos(dia === hoyCaja ? 'ventas_hoy' : 'ventas_ayer')
@@ -143,6 +152,8 @@ async function ventasDeUnDia (suc, dia, hoyCaja) {
   if (p && p.lista) return { lista: p.lista }
   if (p && p.error) return { error: p.error }
   if (!p) {
+    // De a tandas: un mes entero junto le cortaba el paso a las ventas del celular.
+    if (Object.values(S.ventasPedidas).filter((x) => x.desde && !x.lista && !x.error).length >= TANDA_DIAS) return { esperando: true }
     S.ventasPedidas[k] = { desde: Date.now() }
     mandarOrden(suc, 'ventas_dia', { dia }, {
       callado: true,
@@ -150,7 +161,9 @@ async function ventasDeUnDia (suc, dia, hoyCaja) {
       alTerminar: (r) => {
         const res = r.resultado || {}
         S.ventasPedidas[k] = r.estado === 'aplicada' && res.datos ? { lista: res.datos } : { error: res.error || 'La caja no pudo mandar las ventas' }
-        if (S.seccion === 'ventas') render()
+        // Se pinta una vez por tanda (y no mientras escribe): si no, saltaba la pantalla.
+        const faltan = Object.values(S.ventasPedidas).some((x) => x.desde && !x.lista && !x.error)
+        if (!faltan) repintarVentas()
       }
     })
   }
@@ -164,7 +177,7 @@ async function secVentas () {
   const reps = await leerDatos('reportes').catch(() => ({}))
   const hoyCaja = ((datosDe(reps, S.sucursal) || {}).hoy || {}).desde || hoyISO()
   const ayerCaja = sumarDias(hoyCaja, -1)
-  const dias = E.dia === 'hoy' ? [hoyCaja] : E.dia === 'ayer' ? [ayerCaja] : E.dia === '7dias' ? Array.from({ length: 7 }, (_, i) => sumarDias(hoyCaja, -i)) : [E.dia]
+  const dias = E.dia === 'rango' ? diasDelRango(E.desde, E.hasta) : E.dia === 'hoy' ? [hoyCaja] : E.dia === 'ayer' ? [ayerCaja] : E.dia === '7dias' ? Array.from({ length: 7 }, (_, i) => sumarDias(hoyCaja, -i)) : [E.dia]
   const resultados = await Promise.all(dias.map((d) => ventasDeUnDia(S.sucursal, d, hoyCaja).then((r) => Object.assign({ dia: d }, r))))
   const lista = []
   for (const r of resultados) for (const v of r.lista || []) lista.push(Object.assign({ _dia: r.dia }, v))
@@ -175,12 +188,13 @@ async function secVentas () {
 
   const validas = lista.filter((v) => !v.a)
   const total = validas.reduce((s, v) => s + v.t, 0)
-  const busca = el('input', { type: 'search', placeholder: 'Ticket, producto, cliente o vendedor…', valor: E.busca })
+  const busca = el('input', { type: 'search', placeholder: 'Ticket, producto, cliente, vendedor o importe…', valor: E.busca })
   const zona = el('div', {})
   const cuenta = el('span', { clase: 'sub' })
   let limite = 120
+  const filtradas = () => lista.filter((v) => (!E.medio || v.m.includes(E.medio)) && (!E.busca || coincide(v.n + ' ' + v.u + ' ' + v.c + ' ' + Math.round(v.t / 100) + ' ' + v.i.map((it) => it[0]).join(' '), E.busca)))
   const pintar = () => {
-    const filas = lista.filter((v) => (!E.medio || v.m.includes(E.medio)) && (!E.busca || coincide(v.n + ' ' + v.u + ' ' + v.c + ' ' + v.i.map((it) => it[0]).join(' '), E.busca)))
+    const filas = filtradas()
     const mostradas = filas.slice(0, limite)
     const bloques = []
     if (varios) {
@@ -195,7 +209,7 @@ async function secVentas () {
     } else if (mostradas.length) {
       bloques.push(el('div', { clase: 'tarjeta sin-relleno' }, el('div', { clase: 'lista' }, mostradas.map((v) => itemVenta(v, () => hojaVenta(v))))))
     }
-    if (!bloques.length && !esperando.length) bloques.push(el('div', { clase: 'tarjeta' }, vacio(lista.length ? 'Ninguna venta coincide.' : 'No hay ventas ' + (E.dia === 'hoy' ? 'hoy' : E.dia === 'ayer' ? 'ayer' : varios ? 'en estos días' : 'el ' + fechaCorta(E.dia)) + '.', 'ventas')))
+    if (!bloques.length && !esperando.length) bloques.push(el('div', { clase: 'tarjeta' }, vacio(lista.length ? 'Ninguna venta coincide.' : 'No hay ventas ' + (E.dia === 'hoy' ? 'hoy' : E.dia === 'ayer' ? 'ayer' : varios ? 'en estas fechas' : 'el ' + fechaCorta(E.dia)) + '.', 'ventas')))
     if (filas.length > limite) bloques.push(el('button', { clase: 'btn ancho', estilo: { margin: '8px 0' }, onclick: () => { limite += 200; pintar() } }, 'Ver más'))
     poner(zona, bloques)
     cuenta.textContent = filas.length + (filas.length === 1 ? ' venta' : ' ventas') + (E.medio || E.busca ? ' · ' + plata(filas.filter((v) => !v.a).reduce((s, v) => s + v.t, 0)) : '')
@@ -209,7 +223,7 @@ async function secVentas () {
   const unDia = /^\d{4}-\d{2}-\d{2}$/.test(E.dia)
   const elegir = el('input', { type: 'date', max: hoyCaja, valor: unDia ? E.dia : '', title: 'Elegir un día', estilo: { maxWidth: '150px' } })
   elegir.addEventListener('change', () => { if (elegir.value) { E.dia = elegir.value === hoyCaja ? 'hoy' : elegir.value === ayerCaja ? 'ayer' : elegir.value; render() } })
-  const titulo = E.dia === 'hoy' ? 'hoy' : E.dia === 'ayer' ? 'ayer' : varios ? 'los últimos 7 días' : 'el ' + fechaCorta(E.dia)
+  const titulo = E.dia === 'rango' ? 'del ' + fechaCorta(E.desde) + ' al ' + fechaCorta(E.hasta) : E.dia === 'hoy' ? 'hoy' : E.dia === 'ayer' ? 'ayer' : varios ? 'los últimos 7 días' : 'el ' + fechaCorta(E.dia)
   pintarSeccion('ventas',
     cabecera('Ventas', nombreSucursal(S.sucursal) + ' · ' + titulo + (actualizado ? ' · actualizado ' + hace(actualizado) : ''),
       el('button', { clase: 'btn', onclick: () => ir('reportes') }, icono('reportes'), 'Reportes')),
@@ -217,18 +231,51 @@ async function secVentas () {
       el('div', { clase: 'seg' },
         el('button', { clase: E.dia === 'hoy' ? 'activo' : '', onclick: () => { E.dia = 'hoy'; render() } }, 'Hoy'),
         el('button', { clase: E.dia === 'ayer' ? 'activo' : '', onclick: () => { E.dia = 'ayer'; render() } }, 'Ayer'),
-        el('button', { clase: E.dia === '7dias' ? 'activo' : '', onclick: () => { E.dia = '7dias'; render() } }, '7 días')),
+        el('button', { clase: E.dia === '7dias' ? 'activo' : '', onclick: () => { E.dia = '7dias'; render() } }, '7 días'),
+        el('button', { clase: E.dia === 'rango' ? 'activo' : '', onclick: () => hojaRangoVentas(E, hoyCaja) }, 'Entre fechas')),
       elegir),
-    esperando.length ? el('div', { clase: 'aviso' }, el('b', {}, 'Pidiéndole las ventas a la caja…'), 'La caja todavía no los había subido: los manda en menos de un minuto. Tiene que estar prendida y con la versión 0.29 o más nueva (se instala sola al cerrar el turno).') : null,
-    errores.length ? el('div', { clase: 'aviso mal' }, el('b', {}, 'No se pudieron traer'), errores.map((r) => r.error).join(' · ')) : null,
+    esperando.length ? el('div', { clase: 'aviso' }, el('b', {}, 'Pidiéndole las ventas a la caja… ' + (varios ? (dias.length - esperando.length) + ' de ' + dias.length + ' días' : '')), 'Son de hace más de 14 días y las guarda la caja. Tarda alrededor de un minuto' + (esperando.length > TANDA_DIAS ? ' cada ' + TANDA_DIAS + ' días' : '') + ' y tiene que estar prendida.') : null,
+    errores.length ? el('div', { clase: 'aviso mal' }, el('b', {}, varios ? 'Faltan ' + errores.length + (errores.length === 1 ? ' día' : ' días') : 'No se pudieron traer'), [...new Set(errores.map((r) => r.error))].join(' · ')) : null,
     el('div', { clase: 'kpis' },
       kpi('Vendido', plata(total), validas.length + ' ventas', { clase: 'principal' }),
       kpi('Ticket promedio', plata(validas.length ? total / validas.length : 0)),
       kpi('Anuladas', String(lista.length - validas.length), lista.length - validas.length ? plata(lista.filter((v) => v.a).reduce((s, v) => s + v.t, 0)) : 'ninguna')),
-    el('div', { clase: 'buscador' }, icono('buscar'), busca),
+    el('div', { clase: 'buscador' }, icono('buscar'), busca, botonVoz(busca)),
     filtros,
-    el('div', { clase: 'tarjeta-cab' }, cuenta),
+    el('div', { clase: 'tarjeta-cab' }, cuenta, botonBajar(() => {
+      const van = filtradas().filter((v) => !v.a)
+      return { titulo: 'Ventas', sub: nombreSucursal(S.sucursal) + ' · ' + titulo, columnas: [{ t: 'Fecha', ancho: 12 }, { t: 'Hora', ancho: 8 }, { t: 'Ticket', ancho: 14 }, { t: 'Vendedor', ancho: 16 }, { t: 'Cliente', ancho: 18 }, { t: 'Cómo pagó', ancho: 18 }, { t: 'Productos', ancho: 50 }, { t: 'Total', tipo: 'plata' }], filas: van.map((v) => [v._dia, hora(v.ts), v.n, v.u || '', v.c || '', v.m.map((m) => NOMBRE_MEDIO[m] || m).join(' + '), v.i.map((it) => unidades(it[1]) + ' x ' + it[0]).join(', '), v.t]), total: ['Total', '', '', '', '', '', van.length + ' ventas', van.reduce((s, v) => s + v.t, 0)] }
+    })),
     zona)
+}
+
+// Los dias de un rango, del mas nuevo al mas viejo.
+function diasDelRango (desde, hasta) {
+  const r = []
+  for (let d = hasta; d >= desde && r.length < MAX_DIAS_VENTAS; d = sumarDias(d, -1)) r.push(d)
+  return r
+}
+
+function hojaRangoVentas (E, hoyCaja) {
+  const desde = el('input', { type: 'date', max: hoyCaja, valor: E.desde || sumarDias(hoyCaja, -13) })
+  const hasta = el('input', { type: 'date', max: hoyCaja, valor: E.hasta || hoyCaja })
+  const texto = el('input', { type: 'search', placeholder: 'Producto, cliente, vendedor, importe… (opcional)', valor: E.busca })
+  abrirHoja({
+    titulo: 'Buscar ventas entre fechas',
+    cuerpo: el('div', {},
+      el('div', { clase: 'dos' }, el('label', { clase: 'campo' }, 'Desde', desde), el('label', { clase: 'campo' }, 'Hasta', hasta)),
+      el('div', { clase: 'campo' }, 'Qué buscás', el('div', { clase: 'buscador', estilo: { margin: 0 } }, icono('buscar'), texto, botonVoz(texto))),
+      el('p', { clase: 'sub', estilo: { whiteSpace: 'normal' } }, 'Hasta ' + MAX_DIAS_VENTAS + ' días por vez. Los últimos 14 salen en el momento; los más viejos se le piden a la caja.')),
+    botones: [{ texto: 'Buscar', primario: true, alTocar: () => {
+      if (!desde.value || !hasta.value || desde.value > hasta.value) return toast('Revisá las fechas', 'mal')
+      if (desde.value < sumarDias(hasta.value, -(MAX_DIAS_VENTAS - 1))) return toast('Son más de ' + MAX_DIAS_VENTAS + ' días: buscá de a un mes', 'mal')
+      Object.assign(E, { dia: 'rango', desde: desde.value, hasta: hasta.value, busca: texto.value.trim() })
+      // Un dia que no se pudo traer se vuelve a pedir.
+      for (const [k, p] of Object.entries(S.ventasPedidas || {})) if (p.error) delete S.ventasPedidas[k]
+      cerrarHoja()
+      render()
+    } }]
+  })
 }
 
 // --- REPORTES ------------------------------------------------------------------
@@ -491,8 +538,12 @@ async function secClientes () {
     el('div', { clase: 'kpis' },
       kpi('Te deben', plata(total), deben.length + (deben.length === 1 ? ' cliente' : ' clientes'), { clase: 'principal' }),
       kpi('Clientes', String(lista.filter((c) => c.activo !== false).length), 'con cuenta')),
-    el('div', { clase: 'buscador' }, icono('buscar'), busca),
+    el('div', { clase: 'buscador' }, icono('buscar'), busca, botonVoz(busca)),
     filtros,
+    esEncargado() ? null : el('div', { clase: 'tarjeta-cab' }, el('span', {}), botonBajar(() => {
+      const filas = deben.slice().sort((a, b) => b.saldo - a.saldo)
+      return { titulo: 'Clientes que deben', sub: nombreSucursal(S.sucursal), columnas: [{ t: 'Cliente', ancho: 32 }, { t: 'Teléfono', ancho: 17 }, { t: 'Debe desde', ancho: 13 }, { t: 'Días', tipo: 'numero' }, { t: 'Debe', tipo: 'plata' }], filas: filas.map((c) => [c.nombre, c.telefono || '', c.deudaDesde ? isoLocal(new Date(c.deudaDesde)) : '', diasDeuda(c), c.saldo]), total: ['Total', '', '', '', total] }
+    })),
     el('div', { clase: 'tarjeta sin-relleno' }, zona))
 }
 
@@ -1004,7 +1055,8 @@ async function secGastos () {
       pendientes.length || (d.fijos || []).length ? el('div', { clase: 'tarjeta' }, el('h2', {}, 'Gastos fijos del mes'),
         d.fijos.map((f) => el('div', { clase: 'fila' }, el('div', { clase: 'izq' }, el('b', {}, f.nombre), el('div', { clase: 'sub' }, f.estado === 'pagado' ? 'Pagado · ' + plata(f.pagado) : (f.estado === 'vencido' ? 'Venció el ' : 'Vence el ') + fechaCorta(f.vence) + (f.importe ? ' · ' + plata(f.importe) : ''))),
           el('span', { clase: 'chip ' + (f.estado === 'pagado' ? 'ok' : f.estado === 'vencido' ? 'mal' : 'alerta') }, f.estado === 'pagado' ? 'Pagado' : f.estado === 'vencido' ? 'Vencido' : 'Pendiente')))) : null),
-    el('div', { clase: 'fila' }, el('h3', {}, esteMes ? 'Los gastos del mes' : 'Los gastos de ' + nombreMes(S.gastosMes)),
+    el('div', { clase: 'fila', estilo: { flexWrap: 'wrap' } }, el('h3', {}, esteMes ? 'Los gastos del mes' : 'Los gastos de ' + nombreMes(S.gastosMes)),
+      botonBajar(() => { const van = d.lista.filter((g) => !g.anulado); return { titulo: 'Gastos', sub: nombreSucursal(S.sucursal) + ' · ' + nombreMes(S.gastosMes), columnas: [{ t: 'Fecha', ancho: 12 }, { t: 'Categoría', ancho: 20 }, { t: 'Detalle', ancho: 36 }, { t: 'Cómo se pagó', ancho: 18 }, { t: 'Lo cargó', ancho: 16 }, { t: 'Importe', tipo: 'plata' }], filas: van.map((g) => [g.fecha, g.categoria, g.detalle, g.medio, g.usuario || '', g.importe]), total: ['Total', '', '', '', '', van.reduce((s, g) => s + g.importe, 0)] } }),
       d.lista.some((g) => !g.anulado && g.id) ? el('button', { clase: 'btn', onclick: () => { S.gastosElegir = !S.gastosElegir; S.gastosTildados = new Set(); refrescarSeccion() } }, S.gastosElegir ? 'Listo' : 'Elegir varios') : null),
     S.gastosElegir ? barraGastosElegidos(d) : null,
     el('div', { clase: 'tarjeta sin-relleno' }, d.lista.length ? el('div', { clase: 'lista' }, d.lista.map((g) => itemGasto(g))) : vacio('Todavía no hay gastos este mes.', 'gastos')))
@@ -1070,6 +1122,7 @@ function hojaDetalleGasto (g) {
       el('div', { clase: 'fila' }, el('span', {}, 'Cómo se pagó'), el('b', {}, g.medio)),
       el('div', { clase: 'fila' }, el('span', {}, 'Importe'), el('b', {}, plata(g.importe))),
       g.usuario ? el('div', { clase: 'fila' }, el('span', {}, 'Lo cargó'), el('b', {}, g.usuario)) : null,
+      botonVerComprobante(g.foto, suc),
       g.anulado ? el('p', { clase: 'sub' }, (g.comoRetiro ? 'Pasado a retiro de caja: ' : 'Borrado: ') + (g.motivoAnulacion || 'sin detalle')) : null,
       !g.anulado && g.origen === 'caja' ? el('p', { clase: 'sub' }, g.cajaAbierta ? 'Salió de la caja del turno abierto: al borrarlo, esa plata vuelve a contar en el cajón.' : 'Salió de la caja de un turno ya cerrado: el arqueo de ese turno queda como estaba.') : null),
     botones: g.anulado || !g.id ? [] : [{ texto: 'Borrar gasto', peligro: true, alTocar: () => {
@@ -1092,6 +1145,7 @@ function hojaGasto (d) {
   const medio = el('select', {}, (d.medios || []).map((m) => el('option', { valor: m.id }, m.nombre)))
   const fecha = el('input', { type: 'date', valor: hoyISO(), max: hoyISO() })
   const comp = el('input', { type: 'text', placeholder: 'Opcional' })
+  const fotoComp = campoComprobante(suc)
   abrirHoja({
     titulo: 'Cargar gasto',
     completa: true,
@@ -1101,13 +1155,14 @@ function hojaGasto (d) {
       el('label', { clase: 'campo' }, 'Detalle', detalle),
       el('div', { clase: 'dos' }, el('label', { clase: 'campo' }, 'Cómo se pagó', medio), el('label', { clase: 'campo' }, 'Fecha', fecha)),
       el('label', { clase: 'campo' }, 'Comprobante', comp),
+      fotoComp.nodo,
       el('p', { clase: 'sub' }, 'Lo pagado con el efectivo del cajón se carga en el local (así el cierre cierra). Acá van los gastos pagados por fuera: transferencia, Mercado Pago, tarjeta o efectivo propio.')),
     botones: [{ texto: 'Guardar', primario: true, alTocar: async () => {
       if (!categoria) return toast('Elegí la categoría', 'mal')
       const n = aCentavos(importe.value)
       if (!Number.isFinite(n) || n <= 0) return toast('Escribí el importe', 'mal')
       cerrarHoja()
-      await mandarOrden(suc, 'gasto', { categoria, importe: n, detalle: detalle.value.trim(), medio: medio.value, fecha: fecha.value, comprobante: comp.value.trim() }, { texto: 'Gasto: ' + (detalle.value.trim() || categoria), alTerminar: refrescarSeccion })
+      await mandarOrden(suc, 'gasto', { categoria, importe: n, detalle: detalle.value.trim(), medio: medio.value, fecha: fecha.value, comprobante: comp.value.trim(), foto: fotoComp.imagen() }, { texto: 'Gasto: ' + (detalle.value.trim() || categoria), alTerminar: refrescarSeccion })
     } }]
   })
 }
@@ -1156,7 +1211,7 @@ async function hojaProveedor (p) {
         el('button', { clase: 'btn primario grande', onclick: () => hojaDeudaNueva(p.id) }, icono('sumar'), 'Cargar deuda'),
         // El pedido de ESTE proveedor (antes abria Reponer en general).
         el('button', { clase: 'btn grande', onclick: () => { cerrarHoja(); luegoDeAtras(() => hojaPedidoNuevo(p.id, p.nombre)) } }, icono('reponer'), 'Hacer pedido')),
-      p.diasVisita ? el('div', { clase: 'sub', estilo: { whiteSpace: 'normal', marginBottom: '8px' } }, (p.diasVisita.length ? 'Pasa los ' + p.diasVisita.map((d) => DIAS[d]).join(', ') : 'Sin días de visita') + ' · entrega en ' + (p.diasEntrega || 0) + (p.diasEntrega === 1 ? ' día' : ' días') + (p.pedidoMinimo ? ' · pedido mínimo ' + plata(p.pedidoMinimo) : '') + (p.horaLimite ? ' · pedir antes de las ' + p.horaLimite : '')) : null,
+      p.diasVisita ? el('div', { clase: 'sub', estilo: { whiteSpace: 'normal', marginBottom: '8px' } }, (p.diasVisita.length ? 'Pasa los ' + p.diasVisita.map((d) => DIAS[d]).join(', ') : 'Sin días de visita') + (p.diasLlegada && p.diasLlegada.length ? ' · trae los ' + p.diasLlegada.map((d) => DIAS[d]).join(', ') : ' · entrega en ' + (p.diasEntrega || 0) + (p.diasEntrega === 1 ? ' día' : ' días')) + (p.unidadCompra > 1 ? ' · se compra de a ' + p.unidadCompra : '') + (p.pedidoMinimo ? ' · pedido mínimo ' + plata(p.pedidoMinimo) : '') + (p.horaLimite ? ' · pedir antes de las ' + p.horaLimite : '')) : null,
       el('div', { clase: 'lista', estilo: { margin: '0 -16px' } },
         p.telefono ? el('a', { clase: 'item', href: 'tel:' + p.telefono }, icono('telefono'), el('div', { clase: 'cuerpo' }, el('b', {}, p.telefono), el('div', { clase: 'sub' }, 'Llamar')), icono('flecha')) : null,
         p.telefono ? el('a', { clase: 'item', href: linkWhatsApp(p.telefono), target: '_blank', rel: 'noreferrer' }, icono('mensaje'), el('div', { clase: 'cuerpo' }, el('b', {}, 'WhatsApp')), icono('flecha')) : null,
@@ -1175,10 +1230,17 @@ function hojaProveedorEditar (p, nombreInicial) {
   const tel = el('input', { type: 'tel', valor: p ? p.telefono || '' : '', placeholder: 'WhatsApp para los pedidos' })
   const cuit = el('input', { type: 'text', inputmode: 'numeric', valor: p ? p.cuit || '' : '', placeholder: '11 números (opcional)' })
   // Lo que hace que el pedido se arme solo el dia que pasa (antes, solo en la compu).
+  const elegirDias = (elegidos) => {
+    const zona = el('div', { clase: 'chips' })
+    const pintar = () => poner(zona, [1, 2, 3, 4, 5, 6, 0].map((d) => el('button', { clase: 'filtro' + (elegidos.has(d) ? ' activo' : ''), onclick: () => { if (elegidos.has(d)) elegidos.delete(d); else elegidos.add(d); pintar() } }, DIAS[d])))
+    pintar()
+    return zona
+  }
   const visita = new Set((p && p.diasVisita) || [])
-  const chipsDias = el('div', { clase: 'chips' })
-  const pintarDias = () => poner(chipsDias, [1, 2, 3, 4, 5, 6, 0].map((d) => el('button', { clase: 'filtro' + (visita.has(d) ? ' activo' : ''), onclick: () => { if (visita.has(d)) visita.delete(d); else visita.add(d); pintarDias() } }, DIAS[d])))
-  pintarDias()
+  const llegada = new Set((p && p.diasLlegada) || [])
+  // Una caja vieja no guarda estos dos: ahí no se ofrecen.
+  const conDiasLlegada = (datosDe((S.cache['d:proveedores'] || {}).v || {}) || [p]).some((x) => x && Array.isArray(x.diasLlegada))
+  const unidad = el('input', { type: 'number', min: '1', max: '1000', valor: p && p.unidadCompra > 1 ? String(p.unidadCompra) : '', placeholder: 'Suelto' })
   const entrega = el('input', { type: 'number', min: '0', max: '30', valor: p && p.diasEntrega != null ? String(p.diasEntrega) : '' , placeholder: 'Ej: 1' })
   const minimo = el('input', { type: 'text', inputmode: 'decimal', valor: p && p.pedidoMinimo ? plataExacta(p.pedidoMinimo) : '', placeholder: 'Sin mínimo' })
   const limite = el('input', { type: 'time', valor: p && p.horaLimite ? p.horaLimite : '' })
@@ -1186,7 +1248,9 @@ function hojaProveedorEditar (p, nombreInicial) {
     titulo: p ? 'Editar proveedor' : 'Proveedor nuevo',
     completa: true,
     cuerpo: el('div', {}, el('label', { clase: 'campo' }, 'Nombre', nombre), el('label', { clase: 'campo' }, 'Teléfono', tel), el('label', { clase: 'campo' }, 'CUIT', cuit),
-      el('div', { clase: 'campo' }, 'Qué días pasa (o se le pide)', chipsDias),
+      el('div', { clase: 'campo' }, 'Qué días pasa (o se le pide)', elegirDias(visita)),
+      conDiasLlegada ? el('div', { clase: 'campo' }, 'Qué días trae la mercadería (si son fijos)', elegirDias(llegada)) : null,
+      conDiasLlegada ? el('label', { clase: 'campo' }, 'Se le compra de a (unidades: pack de 6, cartón de 10…)', unidad) : null,
       el('div', { clase: 'dos' }, el('label', { clase: 'campo' }, 'Tarda en entregar (días)', entrega), el('label', { clase: 'campo' }, 'Pedido mínimo ($)', minimo)),
       el('label', { clase: 'campo' }, 'Hay que pedirle antes de las', limite),
       el('p', { clase: 'sub', estilo: { whiteSpace: 'normal' } }, 'Con los días cargados, el pedido se arma solo el día antes de que pase.')),
@@ -1198,6 +1262,7 @@ function hojaProveedorEditar (p, nombreInicial) {
       if (!Number.isFinite(mi) || mi < 0) return toast('El pedido mínimo no es válido', 'mal')
       const datos = { id: p ? p.id : undefined, nombre: nombre.value.trim(), telefono: tel.value.trim(), cuit: c, diasVisita: [...visita], pedidoMinimo: mi, horaLimite: limite.value || '' }
       if (entrega.value.trim()) datos.diasEntrega = Number(entrega.value)
+      if (conDiasLlegada) Object.assign(datos, { diasLlegada: [...llegada], unidadCompra: Math.max(1, Number(unidad.value) || 1) })
       cerrarHoja(p ? 2 : 1)
       await mandarOrden(S.sucursal, 'proveedor_guardar', { proveedor: datos }, { texto: 'Proveedor ' + nombre.value.trim(), alTerminar: refrescarSeccion })
     } }]
@@ -1253,6 +1318,7 @@ async function secAPagar () {
       kpi('Vencido', plata(d.vencido), d.vencido ? 'atrasado' : 'nada atrasado', { clase: d.vencido ? 'mal' : '' }),
       kpi('Vence hoy', plata(d.venceHoy), '', { clase: d.venceHoy ? 'alerta' : '' }),
       kpi('Próximos 7 días', plata(d.semana))),
+    d.pendientes.length ? el('div', { clase: 'tarjeta-cab' }, el('span', {}), botonBajar(() => ({ titulo: 'A pagar', sub: nombreSucursal(S.sucursal), columnas: [{ t: 'Proveedor', ancho: 28 }, { t: 'Boleta', ancho: 18 }, { t: 'Fecha', ancho: 12 }, { t: 'Vence', ancho: 12 }, { t: 'Importe', tipo: 'plata' }, { t: 'Pagado', tipo: 'plata' }, { t: 'Falta', tipo: 'plata' }], filas: d.pendientes.map((x) => [x.proveedor, x.comprobante || '', x.fecha, x.vence, x.importe, x.pagado || 0, x.saldo]), total: ['Total', '', '', '', '', '', d.total] }))) : null,
     grupos.map(([id, t]) => {
       const del = d.pendientes.filter((x) => x.estado === id)
       if (!del.length) return null
@@ -1264,7 +1330,7 @@ async function secAPagar () {
     // Un pago mal cargado se anula (antes, solo en la compu).
     (d.pagos || []).length ? [el('h3', {}, 'Últimos pagos'), el('div', { clase: 'tarjeta sin-relleno' }, el('div', { clase: 'lista' }, d.pagos.map((x) => el('div', { clase: 'item' },
       el('div', { clase: 'cuerpo' }, el('b', {}, x.proveedor + (x.comprobante ? ' · ' + x.comprobante : '')), el('div', { clase: 'sub' }, fechaCorta(x.fecha) + ' · ' + (NOMBRE_MEDIO[x.medio] || x.medio))),
-      el('div', { clase: 'fin pila' }, el('b', { clase: 'num' }, plata(x.importe)), el('button', { clase: 'btn chico', onclick: () => {
+      el('div', { clase: 'fin pila' }, el('b', { clase: 'num' }, plata(x.importe)), x.foto ? el('button', { clase: 'btn chico', onclick: () => abrirHoja({ titulo: 'Pago a ' + x.proveedor, cuerpo: el('div', {}, el('div', { clase: 'fila' }, el('span', {}, fechaCorta(x.fecha) + ' · ' + (NOMBRE_MEDIO[x.medio] || x.medio)), el('b', {}, plata(x.importe))), botonVerComprobante(x.foto, S.sucursal)) }) }, 'Comprobante') : null, el('button', { clase: 'btn chico', onclick: () => {
         const motivo = prompt('¿Por qué se anula el pago de ' + plata(x.importe) + ' a ' + x.proveedor + '? La deuda vuelve a quedar.')
         if (!motivo || !motivo.trim()) return
         mandarOrden(S.sucursal, 'deuda_pago_anular', { deudaId: x.deudaId, pagoId: x.pagoId, motivo: motivo.trim() }, { texto: 'Anular pago a ' + x.proveedor, alTerminar: refrescarSeccion })
@@ -1311,6 +1377,7 @@ async function hojaPagarDeuda (d) {
   const importe = el('input', { type: 'text', inputmode: 'decimal', clase: 'plata-grande', valor: plataExacta(d.saldo) })
   const fecha = el('input', { type: 'date', valor: hoyISO() })
   const comp = el('input', { type: 'text', placeholder: 'Nº de transferencia, recibo… (opcional)' })
+  const fotoComp = campoComprobante(suc)
   abrirHoja({
     titulo: 'Pagar a ' + d.proveedor,
     cuerpo: el('div', {},
@@ -1318,13 +1385,14 @@ async function hojaPagarDeuda (d) {
       el('label', { clase: 'campo' }, 'Cuánto pagás (menos es un pago parcial)', importe),
       el('div', { clase: 'dos' }, el('label', { clase: 'campo' }, 'Cómo', medio), el('label', { clase: 'campo' }, 'Fecha', fecha)),
       el('label', { clase: 'campo' }, 'Comprobante', comp),
+      fotoComp.nodo,
       el('p', { clase: 'sub' }, 'Pagar con el efectivo del cajón se carga en el local (queda como retiro del turno).')),
     botones: [{ texto: 'Cargar el pago', primario: true, alTocar: async () => {
       const n = aCentavos(importe.value)
       if (!Number.isFinite(n) || n <= 0) return toast('Escribí cuánto pagás', 'mal')
       if (n > d.saldo) return toast('Es más de lo que se debe', 'mal')
       cerrarHoja()
-      await mandarOrden(suc, 'deuda_pagar', { deudaId: d.id, importe: n, medio: medio.value, fecha: fecha.value, comprobante: comp.value.trim() }, { texto: 'Pago a ' + d.proveedor, alTerminar: refrescarSeccion })
+      await mandarOrden(suc, 'deuda_pagar', { deudaId: d.id, importe: n, medio: medio.value, fecha: fecha.value, comprobante: comp.value.trim(), foto: fotoComp.imagen() }, { texto: 'Pago a ' + d.proveedor, alTerminar: refrescarSeccion })
     } }]
   })
 }

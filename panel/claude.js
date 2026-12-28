@@ -15,7 +15,7 @@ const conClaude = () => !ESPACIO && S.rol === 'duenio'
 // --- lo mandado desde otros lados ------------------------------------------------
 
 // Consultas y cosas que van solas entre las cajas: no son "algo que mande".
-const ORDENES_SIN_MOSTRAR = ['ventas_dia', 'movimientos_producto', 'reporte', 'recepciones_historial', 'recepcion_cruce_ver', 'cuenta_detalle',
+const ORDENES_SIN_MOSTRAR = ['ventas_dia', 'movimientos_producto', 'reporte', 'recepciones_historial', 'recepcion_cruce_ver', 'cuenta_detalle', 'comprobante_ver',
   'cierre_semana_previsualizar', 'cierre_semana_mercadopago', 'cierre_mes_previsualizar',
   'catalogo_sync', 'combos_sync', 'transferencia_entrada', 'pase_pedido', 'tienda_pedido']
 // Nunca 'datos' entero: trae fotos y puede traer un PIN.
