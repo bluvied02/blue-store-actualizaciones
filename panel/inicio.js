@@ -14,8 +14,8 @@ const plural = (n, uno, varios) => n + ' ' + (n === 1 ? uno : varios)
 // es plata o un problema no se puede esconder).
 async function tareasDeHoy (resumenes) {
   const leer = (k) => leerDatos(k).catch(() => ({}))
-  const [anul, deudas, precios, pedidos, encargos, boletas, malClaude, sinBoleta] = await Promise.all([
-    leer('anulaciones'), leer('deudas'), leer('precios_pendientes'), leer('pedidos_compra'), leer('encargos'),
+  const [anul, pagosCta, deudas, precios, pedidos, encargos, boletas, malClaude, sinBoleta] = await Promise.all([
+    leer('anulaciones'), leer('pagos_cuenta_pendientes'), leer('deudas'), leer('precios_pendientes'), leer('pedidos_compra'), leer('encargos'),
     boletasParaRevisar().catch(() => []), noEntroDeClaude().catch(() => []), sinBoletaPorSucursal().catch(() => [])
   ])
   const varias = S.sucursales.length > 1
@@ -41,6 +41,9 @@ async function tareasDeHoy (resumenes) {
     const dd = datosDe(deudas, suc)
     if (dd && dd.vencido) sumar(3, 'vencido|' + suc, 'mal', 'apagar', 'Pagos a proveedores vencidos: ' + plata(dd.vencido), donde('A pagar'), abrir(suc, 'apagar'))
     if (dd && dd.venceHoy) sumar(4, 'vencehoy|' + suc, 'alerta', 'apagar', 'Hoy vence: ' + plata(dd.venceHoy), donde((dd.pendientes || []).filter((p) => p.estado === 'hoy').map((p) => p.proveedor).slice(0, 2).join(', ') || 'A pagar'), abrir(suc, 'apagar'))
+
+    const cta = pagosSinMandar(((datosDe(pagosCta, suc) || {}).pendientes) || [])
+    if (cta.length) sumar(3, 'pagoscta|' + suc, 'alerta', 'gastos', plural(cta.length, 'pago de cliente a confirmar', 'pagos de clientes a confirmar') + ': ' + plata(cta.reduce((s, p) => s + p.importe, 0)), donde(cta.length === 1 ? cta[0].cliente + ' · lo cargó ' + (cta[0].usuario || '—') : cta.slice(0, 3).map((p) => p.cliente).join(', ')), () => ir('pagosclientes', { sucursal: suc }))
 
     const pa = (datosDe(anul, suc) || []).length
     if (pa) sumar(4, 'anular|' + suc, 'alerta', 'ventas', plural(pa, 'venta a cuenta para anular', 'ventas a cuenta para anular'), donde('La pidieron desde la caja'), () => ir('avisos'))

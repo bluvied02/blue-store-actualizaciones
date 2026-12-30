@@ -45,7 +45,7 @@ const S = {
 // La version de la app. Al abrirla (o al volver a ella) se fija si hay una
 // nueva publicada y, si la hay, se recarga sola: en el iPhone la app queda
 // abierta en memoria y si no, seguiria la vieja por dias.
-const VERSION_APP = '13.50'
+const VERSION_APP = '13.51'
 const $app = document.getElementById('app')
 const $tooltip = document.getElementById('tooltip')
 
@@ -471,7 +471,7 @@ const NOMBRE_ORDEN = {
   vencimiento_guardar: 'Vencimiento', vencimiento_resolver: 'Vencimiento', vencimiento_borrar: 'Vencimiento',
   recepcion_borrador: 'Boleta para revisar', recepcion_borrador_quitar: 'Boleta descartada', precio_revisar: 'Precio revisado', aumento_deshacer: 'Aumento deshecho',
   producto_codigo: 'Código de barras', productos_proveedor: 'Proveedor de productos', devolucion: 'Devolución', remito_foto: 'Foto del remito',
-  deuda_pago_anular: 'Pago a proveedor anulado', cliente_pago_anular: 'Pago de cliente anulado', cierre_semana_cerrar: 'Cierre semanal', cierre_mes_cerrar: 'Cierre mensual', socios_guardar: 'Socios',
+  deuda_pago_anular: 'Pago a proveedor anulado', cliente_pago_anular: 'Pago de cliente anulado', cliente_pago_confirmar: 'Pago de cliente confirmado', cliente_pago_rechazar: 'Pago de cliente rechazado', cierre_semana_cerrar: 'Cierre semanal', cierre_mes_cerrar: 'Cierre mensual', socios_guardar: 'Socios',
   produccion_pagar: 'Pago a la producción', produccion_pago_anular: 'Pago a la producción anulado', produccion_ajustar: 'Cuenta de producción', recepcion_proveedor: 'Proveedor de una recepción', lista_proveedor: 'Lista de precios de un proveedor',
   tienda_config: 'Tienda online', tienda_ocultar: 'Productos de la tienda',
   envases_config: 'Envases', medios_config: 'Medios de pago', rubros_margen: 'Ganancia por rubro'
@@ -972,7 +972,7 @@ function seccion (id, def) { SECCIONES[id] = def }
 // Dueño o encargado. El encargado ve lo del local; la plata, los costos y los
 // precios son del dueño. (La caja revisa lo mismo antes de aplicar cada orden.)
 // (Vencimientos y Pérdidas los ve tambien el encargado, sin lo que cuesta.)
-const SOLO_DUENIO = ['empleado', 'cierresemana', 'cierremes', 'envases', 'medios', 'rubrosganancia', 'personal', 'reportes', 'caja', 'gastos', 'apagar', 'proveedores', 'promos', 'cierres', 'historial', 'ventas', 'mayorista', 'metricas', 'claude', 'tienda', 'produccion']
+const SOLO_DUENIO = ['empleado', 'cierresemana', 'cierremes', 'envases', 'medios', 'rubrosganancia', 'personal', 'reportes', 'caja', 'gastos', 'apagar', 'proveedores', 'promos', 'cierres', 'historial', 'ventas', 'mayorista', 'metricas', 'claude', 'tienda', 'produccion', 'pagosclientes']
 const PERMISOS_ENCARGADO = ['verStock', 'ajustarStock', 'contar', 'recibir', 'pasar', 'clientes', 'productoNuevo', 'fotos', 'pedidosClientes', 'vender']
 // El empleado: vender, contar stock y recibir mercaderia, nada mas (y solo con el turno abierto).
 const PERMISOS_EMPLEADO = ['contar', 'vender', 'recibir']
@@ -1201,6 +1201,7 @@ const ACCESOS = {
   stock: { nombre: 'Stock', icono: 'stock', fn: () => ir('stock') },
   perdidas: { nombre: 'Pérdidas', icono: 'perdidas', fn: () => ir('perdidas') },
   clientes: { nombre: 'Clientes', icono: 'clientes', fn: () => ir('clientes') },
+  pagosclientes: { nombre: 'Pagos pendientes', icono: 'gastos', fn: () => ir('pagosclientes') },
   caja: { nombre: 'Caja', icono: 'caja', fn: () => ir('caja') },
   ventas: { nombre: 'Ventas', icono: 'ventas', fn: () => ir('ventas') },
   reportes: { nombre: 'Reportes', icono: 'reportes', fn: () => ir('reportes') },

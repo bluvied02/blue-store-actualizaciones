@@ -15,6 +15,7 @@ const GRUPOS_AVISOS = [
   ['stock', 'Pérdidas y ajustes de stock', 'Cuando los hace un empleado'],
   ['personal', 'Empleado que no llegó', 'Según los horarios cargados'],
   ['pago', 'Pagos a proveedores', 'Dos días antes y el día que vence'],
+  ['cobro', 'Pagos de clientes a confirmar', 'Cuando una empleada carga el pago de una cuenta corriente'],
   ['pedido', 'Pedidos y mercadería', 'Pedidos armados, los que no llegaron, lo que hay que reponer y lo más vendido que se terminó'],
   ['encargo', 'Pedidos de clientes', 'Los de la tienda online'],
   ['boleta', 'Boletas que mandás por Claude', 'Cuando están listas para revisar'],
@@ -109,7 +110,7 @@ function destinoDeAviso (a) {
   if (a.tipo === 'stock') return [/^Pérdida/.test(a.titulo) ? 'perdidas' : 'historial', {}]
   if (a.tipo === 'cierre') return [/^Control/.test(a.titulo) ? 'caja' : 'cierres', {}]
   if (a.tipo === 'resumen') return [/ cerró: /.test(a.titulo) ? 'cierres' : 'reportes', {}]
-  const id = { personal: 'personal', caja: 'caja', gasto: 'caja', pago: 'apagar', pedido: 'reponer', reponer: 'reponer', quiebre: 'reponer', recibida: 'recibir', deuda: 'clientes', encargo: 'encargos', boleta: 'recibir', semana: 'reportes', 'bajo-costo': 'reportes', anulacion: 'ventas', descuento: 'ventas' }[a.tipo]
+  const id = { personal: 'personal', caja: 'caja', gasto: 'caja', pago: 'apagar', pago_cuenta: 'pagosclientes', pedido: 'reponer', reponer: 'reponer', quiebre: 'reponer', recibida: 'recibir', deuda: 'clientes', encargo: 'encargos', boleta: 'recibir', semana: 'reportes', 'bajo-costo': 'reportes', anulacion: 'ventas', descuento: 'ventas' }[a.tipo]
   return id ? [id, {}] : null
 }
 // El dia de trabajo del local (cambia a la hora de corte, no a la medianoche).

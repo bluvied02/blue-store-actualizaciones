@@ -509,7 +509,7 @@ function itemCliente (c, alTocar) {
       dias != null && dias >= DIAS_DEUDA_VIEJA ? el('div', { clase: 'sub ' + (dias >= DIAS_DEUDA_VIEJA * 2 ? 'rojo' : 'ambar') }, 'debe hace ' + dias + ' días') : null),
     el('div', { clase: 'fin' },
       el('b', { clase: 'num ' + (c.saldo > 0 ? 'rojo' : c.saldo < 0 ? 'verde' : '') }, c.saldo < 0 ? plata(-c.saldo) + ' a favor' : plata(c.saldo)),
-      c.limite && c.saldo > c.limite ? el('div', { clase: 'sub rojo' }, 'pasó el límite') : el('div', { clase: 'sub' }, c.saldo > 0 ? 'debe' : 'al día')))
+      c.porConfirmar ? el('div', { clase: 'sub ambar' }, plata(c.porConfirmar) + ' a confirmar') : c.limite && c.saldo > c.limite ? el('div', { clase: 'sub rojo' }, 'pasó el límite') : el('div', { clase: 'sub' }, c.saldo > 0 ? 'debe' : 'al día')))
 }
 
 async function secClientes () {
@@ -533,8 +533,11 @@ async function secClientes () {
   busca.addEventListener('input', () => { E.busca = busca.value; if (E.busca && E.filtro === 'deben') { E.filtro = 'todos'; pintarFiltros() } pintar() })
   pintarFiltros()
   pintar()
+  const aConfirmar = lista.filter((c) => c.porConfirmar)
   pintarSeccion('clientes',
     cabecera('Clientes', nombreSucursal(S.sucursal) + ' · cuentas corrientes', el('button', { clase: 'btn primario', onclick: () => hojaClienteEditar(null) }, icono('sumar'), 'Nuevo')),
+    aConfirmar.length ? el('div', { clase: 'alerta-fila alerta', estilo: { marginBottom: '12px' }, onclick: esEncargado() ? null : () => ir('pagosclientes', { sucursal: S.sucursal }) },
+      el('span', { clase: 'ico' }, icono('gastos')), el('div', { clase: 'txt' }, el('b', {}, 'Pagos a confirmar: ' + plata(aConfirmar.reduce((s, c) => s + c.porConfirmar, 0))), el('span', { clase: 'sub' }, esEncargado() ? 'Los confirma el dueño: no los cargues de nuevo' : aConfirmar.map((c) => c.nombre).slice(0, 3).join(', '))), esEncargado() ? null : icono('flecha')) : null,
     el('div', { clase: 'kpis' },
       kpi('Te deben', plata(total), deben.length + (deben.length === 1 ? ' cliente' : ' clientes'), { clase: 'principal' }),
       kpi('Clientes', String(lista.filter((c) => c.activo !== false).length), 'con cuenta')),
@@ -577,6 +580,8 @@ function hojaCliente (c) {
         el('div', { clase: 'v ' + (c.saldo > 0 ? 'rojo' : c.saldo < 0 ? 'verde' : '') }, plata(Math.abs(c.saldo))),
         c.limite ? el('div', { clase: 'sub' }, 'Límite ' + plata(c.limite) + ' · ' + (disponible >= 0 ? 'le quedan ' + plata(disponible) : 'pasado por ' + plata(-disponible))) : null,
         c.puntos ? el('div', { clase: 'sub' }, 'Tiene ' + c.puntos + ' puntos para usar') : null),
+      c.porConfirmar ? el('div', { clase: 'aviso alerta' }, el('b', {}, 'Pagó ' + plata(c.porConfirmar) + ' · a confirmar'), esEncargado() ? 'Ya está cargado: no lo cargues de nuevo. El saldo baja cuando el dueño lo confirma.' : 'El saldo baja cuando lo confirmes.',
+        esEncargado() ? null : el('div', { estilo: { marginTop: '8px' } }, el('button', { clase: 'btn chico primario', onclick: () => { cerrarHoja(); ir('pagosclientes', { sucursal: suc }) } }, 'Confirmar o rechazar'))) : null,
       el('div', { clase: 'acciones-grandes' },
         el('button', { clase: 'btn primario grande', onclick: () => hojaPagoCliente(c, suc) }, icono('gastos'), 'Registrar pago'),
         el('button', { clase: 'btn grande', onclick: () => hojaDeudaCliente(c, suc) }, icono('sumar'), 'Nueva deuda'),
@@ -596,7 +601,7 @@ function hojaCliente (c) {
       c.movimientos.length ? el('div', { clase: 'lista', estilo: { margin: '0 -16px' } }, c.movimientos.map((m) => el('div', { clase: 'item' + (m.anulada || m.anulado ? ' inactivo' : '') },
         el('div', { clase: 'cuerpo' },
           el('b', {}, m.nombreTipo + (m.numero ? ' · ' + m.numero : '') + (m.anulada ? ' (anulada)' : m.anulado ? ' (anulado)' : '')),
-          el('div', { clase: 'sub' }, fechaHora(m.ts) + [m.medio, m.motivo, m.usuario].filter(Boolean).map((x) => ' · ' + x).join('')),
+          el('div', { clase: 'sub' }, fechaHora(m.ts) + [m.medio, m.motivo, m.cargadoPor ? 'lo cargó ' + m.cargadoPor + ' el ' + fechaHora(m.pagadoEn) + ', confirmó ' + m.usuario : m.usuario].filter(Boolean).map((x) => ' · ' + x).join('')),
           m.items && m.items.length ? el('div', { clase: 'sub' }, m.items.map((it) => unidades(it[1]) + ' × ' + it[0]).join(' · ')) : null,
           // Un pago cargado mal lo anula el dueño (antes habia que compensarlo con "Nueva deuda").
           m.anulable && m.id && !esEncargado() && !esEmpleado() ? el('button', { clase: 'btn chico', estilo: { marginTop: '6px' }, onclick: () => hojaAnularPagoCliente(c, m, suc) }, 'Anular este pago') : null),
@@ -851,14 +856,157 @@ function hojaPagoCliente (c, suc) {
       el('label', { clase: 'campo' }, 'Cuánto paga ($)', importe),
       el('label', { clase: 'campo' }, 'Cómo', medio),
       el('label', { clase: 'campo' }, 'Observación', nota),
-      el('p', { clase: 'sub' }, 'Queda registrado desde el celular, a tu nombre. No entra al cajón del local: si el cliente paga en el mostrador, lo carga el cajero.')),
+      el('p', { clase: 'sub' }, esEncargado() && c.porConfirmar != null ? 'Queda a confirmar por el dueño: el saldo baja cuando lo confirma. No entra al cajón del local: si el cliente paga en el mostrador, se carga en la caja.' : 'Queda registrado desde el celular, a tu nombre. No entra al cajón del local: si el cliente paga en el mostrador, lo carga el cajero.')),
     botones: [{ texto: 'Registrar pago', primario: true, alTocar: async () => {
       const n = aCentavos(importe.value)
       if (!Number.isFinite(n) || n <= 0) return toast('Escribí cuánto paga', 'mal')
+      if (c.porConfirmar && !confirm(c.nombre + ' ya tiene ' + plata(c.porConfirmar) + ' a confirmar. Si es el mismo pago, no lo cargues de nuevo.\n\n¿Es otro pago distinto?')) return
+      // De mas lo decide el dueño: el encargado no puede.
+      if (esEncargado() && n > Math.max(c.saldo - (c.porConfirmar || 0), 0)) return toast('Paga más de lo que debe. Eso lo tiene que cargar el dueño.', 'mal', 6)
       const aFavor = n > Math.max(c.saldo, 0)
       if (aFavor && !confirm('Paga ' + plata(n) + ' y debe ' + plata(Math.max(c.saldo, 0)) + '. ¿Le queda ' + plata(n - Math.max(c.saldo, 0)) + ' a favor?')) return
       cerrarHoja(2)
-      await mandarOrden(suc, 'cliente_pago', { clienteId: c.id, importe: n, medio: medio.value, nota: nota.value.trim(), aFavor }, { texto: 'Pago de ' + c.nombre, alTerminar: refrescarSeccion })
+      await mandarOrden(suc, 'cliente_pago', { clienteId: c.id, importe: n, medio: medio.value, nota: nota.value.trim(), aFavor, aunquePendiente: !!c.porConfirmar }, { texto: 'Pago de ' + c.nombre, alTerminar: refrescarSeccion })
+    } }]
+  })
+}
+
+// --- PAGOS PENDIENTES ---------------------------------------------------------------
+//
+// Lo que cargaron las empleadas en cada caja. La deuda no baja hasta que el
+// dueño lo confirma. Se ven las dos sucursales juntas y se resuelven de a uno o
+// varios; cada pago va en su propia orden, asi si uno no entra se sabe cual.
+
+// Los que ya se mandaron a resolver y la caja todavia no aplico (o los aplico
+// recien y los datos nuevos no bajaron). Uno que la caja rechazo vuelve a la lista.
+const pagosMandandose = new Set()
+function pagoMandado (id) {
+  if (pagosMandandose.has(id)) return true
+  const recien = (S.hechas || []).filter((o) => o.estado === 'aplicada' && Date.now() - new Date(o.terminada).getTime() < 3 * 60000)
+  return [...(S.cola || []), ...S.esperando.values(), ...recien].some((o) => /^cliente_pago_(confirmar|rechazar)$/.test(o.tipo) && ((o.datos || {}).ids || []).includes(id))
+}
+const pagosSinMandar = (lista) => lista.filter((p) => !pagoMandado(p.id))
+
+async function secPagosClientes (params = {}) {
+  const datos = await leerDatos('pagos_cuenta_pendientes').catch((err) => { if (esDeRed(err)) return {}; throw err })
+  const E = S.pagosCli = Object.assign({ sucursal: '', elegidos: new Set() }, S.pagosCli || {}, params.sucursal != null ? { sucursal: params.sucursal } : {})
+  const todos = []
+  const resueltos = []
+  const sinVersion = []
+  for (const s of S.sucursales) {
+    const d = datosDe(datos, s.id)
+    if (!d) { sinVersion.push(s.nombre); continue }
+    for (const p of d.pendientes || []) todos.push(Object.assign({}, p, { suc: s.id, sucursal: s.nombre }))
+    for (const p of d.resueltos || []) resueltos.push(Object.assign({}, p, { suc: s.id, sucursal: s.nombre }))
+  }
+  if (!S.sucursales.some((s) => s.id === E.sucursal)) E.sucursal = ''
+  for (const id of [...E.elegidos]) if (!todos.some((p) => p.id === id)) E.elegidos.delete(id)
+  todos.sort((a, b) => String(a.ts).localeCompare(String(b.ts)))
+  resueltos.sort((a, b) => String(b.resueltoEn).localeCompare(String(a.resueltoEn)))
+
+  const filtros = el('div', { clase: 'filtros' })
+  const zona = el('div', { clase: 'lista' })
+  const pie = el('div', { clase: 'acciones-grandes', estilo: { marginTop: '12px' } })
+  const zonaResueltos = el('div', {})
+  const total = el('div', { clase: 'kpis' })
+  const visibles = () => todos.filter((p) => !E.sucursal || p.suc === E.sucursal)
+  const elegidos = () => visibles().filter((p) => E.elegidos.has(p.id) && !pagoMandado(p.id))
+
+  const pintarPie = () => {
+    const x = elegidos()
+    const libres = pagosSinMandar(visibles())
+    poner(pie,
+      libres.length > 1 ? el('button', { clase: 'btn', onclick: () => { if (x.length === libres.length) E.elegidos.clear(); else for (const p of libres) E.elegidos.add(p.id); pintar() } }, x.length === libres.length ? 'No elegir ninguno' : 'Elegir los ' + libres.length) : null,
+      x.length ? el('button', { clase: 'btn primario grande', onclick: () => confirmarPagosClientes(x, pintar) }, icono('ok'), 'Confirmar ' + (x.length === 1 ? '' : x.length + ' · ') + plata(x.reduce((s, p) => s + p.importe, 0))) : null,
+      x.length ? el('button', { clase: 'btn peligro grande', onclick: () => hojaRechazarPagos(x, pintar) }, 'Rechazar' + (x.length === 1 ? '' : ' ' + x.length)) : null)
+  }
+  const item = (p) => {
+    const mandado = pagoMandado(p.id)
+    const tilde = el('input', { type: 'checkbox', 'aria-label': 'Elegir el pago de ' + p.cliente, estilo: { width: '22px', height: '22px', flex: 'none' } })
+    tilde.checked = E.elegidos.has(p.id)
+    tilde.disabled = mandado
+    tilde.addEventListener('change', () => { if (tilde.checked) E.elegidos.add(p.id); else E.elegidos.delete(p.id); pintarPie() })
+    return el('label', { clase: 'item tocable' + (mandado ? ' inactivo' : '') }, tilde,
+      el('div', { clase: 'cuerpo' }, el('b', {}, p.cliente || '—'),
+        el('div', { clase: 'sub', estilo: { whiteSpace: 'normal' } }, p.sucursal + ' · ' + fechaHora(p.ts) + ' · lo cargó ' + (p.usuario || '—') + (p.caja ? ' · caja ' + p.caja : '')),
+        el('div', { clase: 'sub', estilo: { whiteSpace: 'normal' } }, p.nombreMedio + ' · ' + (p.debe > 0 ? 'debe ' + plata(p.debe) : 'no debe nada') + (p.fueraDeCaja ? ' · desde el celular, no entró al cajón' : p.turnoCerrado ? ' · turno ya cerrado' : '')),
+        p.nota ? el('div', { clase: 'sub', estilo: { whiteSpace: 'normal' } }, '“' + p.nota + '”') : null,
+        p.autorizadoPor ? el('div', { clase: 'sub ambar' }, 'Autorizó ' + p.autorizadoPor) : p.importe > Math.max(p.debe, 0) ? el('div', { clase: 'sub ambar' }, 'Paga más de lo que debe') : null,
+        mandado ? el('div', { clase: 'sub' }, 'Ya lo resolviste: esperando que la caja lo aplique') : null),
+      el('div', { clase: 'fin' }, el('b', { clase: 'num' }, plata(p.importe))))
+  }
+  const pintar = () => {
+    const lista = visibles()
+    const suma = (l) => l.reduce((s, p) => s + p.importe, 0)
+    poner(filtros, S.sucursales.length > 1 ? [['', 'Todas', todos.length]].concat(S.sucursales.map((s) => [s.id, s.nombre, todos.filter((p) => p.suc === s.id).length]))
+      .map(([id, t, n]) => el('button', { clase: 'filtro' + (E.sucursal === id ? ' activo' : ''), onclick: () => { E.sucursal = id; pintar() } }, t, el('span', { clase: 'n' }, String(n)))) : null)
+    poner(total,
+      kpi('A confirmar', plata(suma(lista)), lista.length + (lista.length === 1 ? ' pago' : ' pagos'), { clase: 'principal' }),
+      kpi('En efectivo en caja', plata(suma(lista.filter((p) => p.medio === 'efectivo' && !p.fueraDeCaja))), 'cuenta en su arqueo'))
+    poner(zona, lista.length ? lista.map(item) : vacio('No hay pagos esperando confirmación.', 'ok'))
+    const r = resueltos.filter((p) => !E.sucursal || p.suc === E.sucursal).slice(0, 30)
+    poner(zonaResueltos, r.length ? [el('h3', {}, 'Últimos resueltos'), el('div', { clase: 'tarjeta sin-relleno' }, el('div', { clase: 'lista' }, r.map((p) => el('div', { clase: 'item' },
+      el('div', { clase: 'cuerpo' }, el('b', {}, p.cliente || '—'),
+        el('div', { clase: 'sub', estilo: { whiteSpace: 'normal' } }, p.sucursal + ' · ' + p.nombreMedio + ' · lo cargó ' + (p.usuario || '—') + ' el ' + fechaHora(p.ts)),
+        el('div', { clase: 'sub', estilo: { whiteSpace: 'normal' } }, (p.estado === 'confirmado' ? 'Lo confirmó ' : 'Lo rechazó ') + (p.resueltoPor || '—') + ' · ' + fechaHora(p.resueltoEn) + (p.motivo ? ' · ' + p.motivo : ''))),
+      el('div', { clase: 'fin' }, el('b', { clase: 'num' }, plata(p.importe)), el('span', { clase: 'chip ' + (p.estado === 'confirmado' ? 'ok' : 'mal') }, p.estado === 'confirmado' ? 'Confirmado' : 'Rechazado'))))))] : null)
+    pintarPie()
+  }
+  pintar()
+  pintarSeccion('pagosclientes',
+    cabecera('Pagos pendientes', 'Pagos de cuentas corrientes que cargaron en la caja: la deuda baja cuando los confirmás'),
+    sinVersion.length ? el('div', { clase: 'aviso alerta' }, el('b', {}, 'La caja de ' + sinVersion.join(' y ') + ' todavía no tiene esta función'), 'Hasta que se actualice, los pagos que carguen ahí bajan la deuda directo, como antes.') : null,
+    filtros, total,
+    el('div', { clase: 'tarjeta sin-relleno' }, zona), pie, zonaResueltos)
+}
+
+async function mandarPagosClientes (pagos, tipo, armar, pintar) {
+  const eran = new Set(pagos.map((p) => p.suc))
+  for (const p of pagos) {
+    pagosMandandose.add(p.id)
+    S.pagosCli.elegidos.delete(p.id)
+  }
+  pintar()
+  for (const p of pagos) {
+    await mandarOrden(p.suc, tipo, armar(p), { texto: (tipo === 'cliente_pago_confirmar' ? 'Confirmar pago de ' : 'Rechazar pago de ') + p.cliente, callado: true, alTerminar: refrescarSeccion })
+    pagosMandandose.delete(p.id)
+  }
+  pintar()
+  const atrasadas = [...eran].filter((s) => atrasoCaja(s)).map(nombreSucursal)
+  toast(S.cola.length ? 'Sin conexión: quedó guardado y se manda solo cuando vuelva internet.'
+    : atrasadas.length ? 'Enviado, pero la caja de ' + atrasadas.join(' y ') + ' no se conecta: entra cuando se conecte.'
+      : (pagos.length === 1 ? 'Enviado' : pagos.length + ' enviados') + '. La caja lo aplica en menos de un minuto.', S.cola.length || atrasadas.length ? 'mal' : '', 5)
+}
+
+async function confirmarPagosClientes (pagos, pintar) {
+  // Lo que le va quedando a cada uno si se confirman varios del mismo cliente.
+  const debe = {}
+  const deMas = new Set()
+  for (const p of pagos) {
+    const k = p.suc + '|' + p.clienteId
+    if (debe[k] == null) debe[k] = Math.max(p.debe, 0)
+    if (p.importe > debe[k]) deMas.add(p.id)
+    debe[k] = Math.max(debe[k] - p.importe, 0)
+  }
+  const total = plata(pagos.reduce((s, p) => s + p.importe, 0))
+  const texto = (pagos.length === 1 ? '¿Confirmar el pago de ' + pagos[0].cliente + ' por ' + total + '?' : '¿Confirmar ' + pagos.length + ' pagos por ' + total + '?\n\n' + pagos.map((p) => p.cliente + ' (' + p.sucursal + '): ' + plata(p.importe)).join('\n')) +
+    (deMas.size ? '\n\nOjo: ' + pagos.filter((p) => deMas.has(p.id)).map((p) => p.cliente).join(', ') + ' paga más de lo que debe. El resto le queda a favor.' : '')
+  if (!confirm(texto)) return
+  await mandarPagosClientes(pagos, 'cliente_pago_confirmar', (p) => ({ ids: [p.id], aFavor: deMas.has(p.id) }), pintar)
+}
+
+function hojaRechazarPagos (pagos, pintar) {
+  const motivo = el('input', { type: 'text', maxlength: '200', placeholder: 'Ej: la transferencia nunca llegó' })
+  abrirHoja({
+    titulo: pagos.length === 1 ? 'Rechazar el pago de ' + pagos[0].cliente : 'Rechazar ' + pagos.length + ' pagos',
+    cuerpo: el('div', {},
+      el('p', { clase: 'sub', estilo: { whiteSpace: 'normal' } }, 'Son ' + plata(pagos.reduce((s, p) => s + p.importe, 0)) + '. La deuda queda como está y el pago queda anotado como rechazado, con tu nombre. Si el turno sigue abierto, el efectivo deja de contar en lo que tiene que haber en el cajón; un turno ya cerrado no se toca.'),
+      el('label', { clase: 'campo' }, 'Por qué se rechaza', motivo)),
+    botones: [{ texto: 'Rechazar', peligro: true, alTocar: async () => {
+      const m = motivo.value.trim()
+      if (!m) return toast('Contá por qué se rechaza', 'mal')
+      cerrarHoja()
+      await mandarPagosClientes(pagos, 'cliente_pago_rechazar', (p) => ({ ids: [p.id], motivo: m }), pintar)
     } }]
   })
 }
@@ -947,7 +1095,7 @@ async function secCaja () {
       : el('div', {},
         el('div', { clase: 'aviso info' }, el('b', {}, 'Turno de ' + (c.usuario || '—') + ' · caja ' + (c.terminal || '')), 'Abierto ' + fechaHora(c.abiertaEn) + (c.turno ? ' · ' + c.turno : '')),
         el('div', { clase: 'kpis' },
-          kpi('En el cajón', plata(c.esperado), 'efectivo que tendría que haber', { clase: 'principal' }),
+          kpi('En el cajón', plata(c.esperado), (c.cobranzasPorConfirmar || {}).efectivo ? 'incluye ' + plata(c.cobranzasPorConfirmar.efectivo) + ' de pagos a confirmar' : 'efectivo que tendría que haber', { clase: 'principal' }),
           kpi('Vendido en el turno', plata(c.ventaTotal), c.tickets + ' ventas'),
           kpi('Fondo inicial', plata(c.fondoFijo)),
           kpi('Salió de la caja', plata((c.gastos || 0) + (c.retiros || 0)), 'gastos ' + plata(c.gastos) + ' · retiros ' + plata(c.retiros) + (c.ingresos ? ' · entraron ' + plata(c.ingresos) : ''))),
@@ -992,6 +1140,8 @@ function itemCierre (c) {
       el('div', { clase: 'sub' }, 'Caja ' + (c.terminal || '') + ' · ' + hora(c.abiertaEn) + ' a ' + hora(c.cerradaEn) + ' · ' + c.tickets + ' ventas'),
       el('div', { clase: 'fila' }, el('span', { clase: 'tenue' }, 'Vendido en el turno'), el('b', { clase: 'num' }, plata(c.ventaTotal))),
       el('div', { clase: 'fila' }, el('span', { clase: 'tenue' }, 'Tendría que haber'), el('b', { clase: 'num' }, plata(c.esperado))),
+      (c.cuentasPorConfirmar || {}).efectivo ? el('div', { clase: 'fila' }, el('span', { clase: 'tenue' }, 'De eso, pagos de cuentas a confirmar'), el('b', { clase: 'num ambar' }, plata(c.cuentasPorConfirmar.efectivo))) : null,
+      c.pagosRechazados ? el('div', { clase: 'fila' }, el('span', { clase: 'tenue' }, 'Pagos de cuentas que después se rechazaron'), el('b', { clase: 'num rojo' }, plata(c.pagosRechazados))) : null,
       el('div', { clase: 'fila' }, el('span', { clase: 'tenue' }, 'Contaron'), el('b', { clase: 'num' }, c.contado == null ? '—' : plata(c.contado))),
       el('div', { clase: 'fila' }, el('b', {}, 'Diferencia'), chip),
       el('div', { clase: 'fila' }, el('span', { clase: 'tenue' }, 'Fondo con que arrancó'), el('b', { clase: 'num' }, plata(c.fondoFijo))),
@@ -1401,7 +1551,7 @@ async function hojaPagarDeuda (d) {
 
 const TIPOS_AUDITORIA = {
   precio: ['Precio', 'gastos'], costo: ['Costo', 'gastos'], nombre: ['Nombre', 'editar'], baja: ['Dado de baja', 'basura'], alta: ['Vuelve a venderse', 'ok'],
-  producto_nuevo: ['Producto nuevo', 'sumar'], stock: ['Stock', 'stock'], anulacion: ['Venta anulada', 'ventas'], cuenta_ajuste: ['Ajuste de cuenta', 'clientes'], aumento: ['Aumento de precios', 'reportes'],
+  producto_nuevo: ['Producto nuevo', 'sumar'], stock: ['Stock', 'stock'], anulacion: ['Venta anulada', 'ventas'], cuenta_ajuste: ['Ajuste de cuenta', 'clientes'], pago_cuenta: ['Pago de cuenta', 'gastos'], aumento: ['Aumento de precios', 'reportes'],
   foto: ['Foto nueva', 'foto']
 }
 const MOVS_STOCK = { ajuste_conteo: 'ajuste', rotura: 'rotura', vencimiento: 'vencimiento', carga_inicial: 'stock inicial' }
@@ -1414,6 +1564,7 @@ function itemAuditoria (x) {
   else if (x.tipo === 'stock') detalle = (x.cantidad > 0 ? '+' : '−') + unidades(Math.abs(x.cantidad)) + ' · ' + (MOVS_STOCK[x.movimiento] || x.movimiento) + (x.motivo ? ' · ' + x.motivo : '')
   else if (x.tipo === 'anulacion') detalle = (x.numero || '') + ' · ' + plata(x.antes) + (x.motivo ? ' · ' + x.motivo : '')
   else if (x.tipo === 'cuenta_ajuste') detalle = (x.cantidad > 0 ? '+' : '−') + plata(Math.abs(x.cantidad)).replace('−', '') + (x.motivo ? ' · ' + x.motivo : '')
+  else if (x.tipo === 'pago_cuenta') detalle = plata(Math.abs(x.cantidad)) + (x.resultado === 'rechazado' ? ' · rechazado' : ' · confirmado') + (x.motivo ? ' · ' + x.motivo : '')
   else if (x.tipo === 'aumento') detalle = pct(x.porcentajeBasis) + ' · ' + x.productos + ' productos' + (x.motivo ? ' · ' + x.motivo : '')
   else if (x.tipo === 'producto_nuevo') detalle = plata(x.despues)
   const desdeCel = x.origen && /celular/.test(x.origen)
@@ -1458,6 +1609,7 @@ async function secHistorial () {
 seccion('ventas', { nombre: 'Ventas', icono: 'ventas', grupo: 'principal', fn: secVentas })
 seccion('reportes', { nombre: 'Reportes', icono: 'reportes', grupo: 'principal', fn: secReportes })
 seccion('clientes', { nombre: 'Clientes', icono: 'clientes', grupo: 'negocio', fn: secClientes })
+seccion('pagosclientes', { nombre: 'Pagos pendientes', icono: 'gastos', grupo: 'negocio', fn: secPagosClientes })
 seccion('caja', { nombre: 'Caja', icono: 'caja', grupo: 'negocio', fn: secCaja })
 seccion('gastos', { nombre: 'Gastos', icono: 'gastos', grupo: 'negocio', fn: secGastos })
 seccion('proveedores', { nombre: 'Proveedores', icono: 'proveedores', grupo: 'mercaderia', fn: secProveedores })

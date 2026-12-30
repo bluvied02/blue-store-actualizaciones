@@ -332,6 +332,7 @@ const TAREAS_MAS = [
   ['Agrandar la letra', 'ajustes', 'tamaño texto grande ver'],
   ['Cambiar el tema claro u oscuro', 'ajustes', 'noche modo color'],
   ['Ponerle PIN a la app', 'ajustes', 'clave bloqueo seguridad'],
+  ['Confirmar pagos de clientes', 'pagosclientes', 'pago pendiente cuenta corriente confirmar rechazar cobro'],
   ['Ver quién cambió algo', 'historial', 'auditoria cambios registro']
 ]
 const OTRAS_PALABRAS = { metricas: 'dashboard ganancia grafico', caja: 'turno cajon efectivo retiro', cierres: 'arqueo turno', medios: 'comision tarjeta recargo', encargos: 'pedidos clientes', reponer: 'pedido sugerido', apagar: 'deuda boletas', rubrosganancia: 'margen', mandado: 'enviado no entro error', envases: 'botella cajon deposito' }
