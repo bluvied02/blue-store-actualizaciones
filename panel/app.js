@@ -45,7 +45,7 @@ const S = {
 // La version de la app. Al abrirla (o al volver a ella) se fija si hay una
 // nueva publicada y, si la hay, se recarga sola: en el iPhone la app queda
 // abierta en memoria y si no, seguiria la vieja por dias.
-const VERSION_APP = '13.51'
+const VERSION_APP = '13.52'
 const $app = document.getElementById('app')
 const $tooltip = document.getElementById('tooltip')
 
@@ -469,7 +469,7 @@ const NOMBRE_ORDEN = {
   horario_guardar: 'Horario', horarios_varios: 'Horarios', turnos_guardar: 'Horarios de la semana', turno_cambio: 'Cambio de turno', sueldo_reglas: 'Cómo se paga', valor_hora: 'Valor hora', fichaje_corregir: 'Turno corregido', fichaje_manual: 'Día a mano', fichaje_anular: 'Turno borrado', dia_marcar: 'Día marcado', fichaje_config: 'Fichaje',
   sueldo_registrar: 'Sueldo', sueldo_anular: 'Anular movimiento', sueldo_perdonar: 'Faltante',
   vencimiento_guardar: 'Vencimiento', vencimiento_resolver: 'Vencimiento', vencimiento_borrar: 'Vencimiento',
-  recepcion_borrador: 'Boleta para revisar', recepcion_borrador_quitar: 'Boleta descartada', precio_revisar: 'Precio revisado', aumento_deshacer: 'Aumento deshecho',
+  recepcion_borrador: 'Boleta para revisar', recepcion_borrador_quitar: 'Boleta descartada', recepcion_confirmar: 'Boleta recibida', precio_revisar: 'Precio revisado', aumento_deshacer: 'Aumento deshecho',
   producto_codigo: 'Código de barras', productos_proveedor: 'Proveedor de productos', devolucion: 'Devolución', remito_foto: 'Foto del remito',
   deuda_pago_anular: 'Pago a proveedor anulado', cliente_pago_anular: 'Pago de cliente anulado', cliente_pago_confirmar: 'Pago de cliente confirmado', cliente_pago_rechazar: 'Pago de cliente rechazado', cierre_semana_cerrar: 'Cierre semanal', cierre_mes_cerrar: 'Cierre mensual', socios_guardar: 'Socios',
   produccion_pagar: 'Pago a la producción', produccion_pago_anular: 'Pago a la producción anulado', produccion_ajustar: 'Cuenta de producción', recepcion_proveedor: 'Proveedor de una recepción', lista_proveedor: 'Lista de precios de un proveedor',
@@ -714,6 +714,7 @@ async function arrancar () {
   }
   S.negocio = conf.nombre || conf.negocio || 'Mi negocio'
   document.title = S.negocio
+  S.nube = { base, anon: conf.anon }
   S.sb = window.supabase.createClient(base, conf.anon, { auth: { persistSession: true, autoRefreshToken: true, storageKey: conEspacio('bs-panel'), detectSessionInUrl: true } })
   S.sb.auth.onAuthStateChange((evento) => { if (evento === 'PASSWORD_RECOVERY') pantallaNuevaClave() })
   const { data } = await S.sb.auth.getSession()
@@ -840,6 +841,7 @@ async function entrarAlPanel (sesion) {
   await cargarCola()
   // La lista de sucursales se pide a la vez que el permiso (antes, una atras de otra).
   const pedidas = leerResumen().catch(() => [])
+  const cuentas = leerCuentasPlata()
   // Sin internet se entra con lo guardado; el permiso se revisa al volver.
   try {
     const { data: admin, error } = await S.sb.from('pos_admins').select('email').limit(1)
@@ -852,6 +854,7 @@ async function entrarAlPanel (sesion) {
     S.enLinea = false
   }
   const filas = await pedidas
+  S.cuentasPlata = await cuentas
   S.conProduccion = filas.some((f) => f.datos && f.datos.produccion)
   S.sucursales = filas.map((f) => ({ id: f.sucursal_id, nombre: f.nombre })).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'))
   S.sucursal = leerLocal('bs.sucursal', '') || ''
@@ -909,7 +912,7 @@ async function salirDelTodo () {
   } catch (e) { /* nada */ }
   for (const k of Object.keys(localStorage)) {
     const sinEspacio = ESPACIO && k.startsWith(ESPACIO + '|') ? k.slice(ESPACIO.length + 1) : (ESPACIO ? null : k)
-    if (sinEspacio && /^bs\.(contar|recibir|vender|pasar)\.|^bs\.(admin|rol|empleado|bloqueo|avisosVistos|claudeVisto)$/.test(sinEspacio)) { try { localStorage.removeItem(k) } catch (e) {} }
+    if (sinEspacio && /^bs\.(contar|recibir|vender|pasar)\.|^bs\.(admin|rol|empleado|bloqueo|avisosVistos|claudeVisto|cuentasPlata)$/.test(sinEspacio)) { try { localStorage.removeItem(k) } catch (e) {} }
   }
 }
 
@@ -972,7 +975,7 @@ function seccion (id, def) { SECCIONES[id] = def }
 // Dueño o encargado. El encargado ve lo del local; la plata, los costos y los
 // precios son del dueño. (La caja revisa lo mismo antes de aplicar cada orden.)
 // (Vencimientos y Pérdidas los ve tambien el encargado, sin lo que cuesta.)
-const SOLO_DUENIO = ['empleado', 'cierresemana', 'cierremes', 'envases', 'medios', 'rubrosganancia', 'personal', 'reportes', 'caja', 'gastos', 'apagar', 'proveedores', 'promos', 'cierres', 'historial', 'ventas', 'mayorista', 'metricas', 'claude', 'tienda', 'produccion', 'pagosclientes']
+const SOLO_DUENIO = ['empleado', 'cierresemana', 'cierremes', 'envases', 'medios', 'rubrosganancia', 'personal', 'reportes', 'caja', 'gastos', 'apagar', 'proveedores', 'promos', 'cierres', 'historial', 'ventas', 'mayorista', 'metricas', 'claude', 'tienda', 'produccion', 'pagosclientes', 'plata']
 const PERMISOS_ENCARGADO = ['verStock', 'ajustarStock', 'contar', 'recibir', 'pasar', 'clientes', 'productoNuevo', 'fotos', 'pedidosClientes', 'vender']
 // El empleado: vender, contar stock y recibir mercaderia, nada mas (y solo con el turno abierto).
 const PERMISOS_EMPLEADO = ['contar', 'vender', 'recibir']
@@ -984,7 +987,7 @@ function puede (permiso) {
   return !esEncargado() || PERMISOS_ENCARGADO.includes(permiso)
 }
 // La cuenta de produccion solo tiene sentido donde hay produccion propia.
-const seccionPermitida = (id) => id === 'produccion' && !S.conProduccion ? false : esEmpleado() ? SECCIONES_EMPLEADO.includes(id) : (!esEncargado() || !SOLO_DUENIO.includes(id))
+const seccionPermitida = (id) => (id === 'produccion' && !S.conProduccion) || (id === 'plata' && !conPlata()) ? false : esEmpleado() ? SECCIONES_EMPLEADO.includes(id) : (!esEncargado() || !SOLO_DUENIO.includes(id))
 
 const GRUPOS = [['principal', ''], ['negocio', 'Negocio'], ['mercaderia', 'Mercadería'], ['control', 'Control']]
 const ABAJO = ['inicio', 'vender', 'escanear', 'ventas', 'mas']
@@ -1209,6 +1212,7 @@ const ACCESOS = {
   productos: { nombre: 'Productos', icono: 'productos', fn: () => ir('productos') },
   proveedores: { nombre: 'Proveedores', icono: 'proveedores', fn: () => ir('proveedores') },
   apagar: { nombre: 'A pagar', icono: 'apagar', fn: () => ir('apagar') },
+  plata: { nombre: 'Movimientos', icono: 'pasar', fn: () => ir('plata') },
   reponer: { nombre: 'Reponer', icono: 'reponer', fn: () => ir('reponer') },
   faltantes: { nombre: 'Faltantes', icono: 'faltantes', fn: () => ir('faltantes') },
   promos: { nombre: 'Promos', icono: 'promos', fn: () => ir('promos') },
@@ -1276,7 +1280,7 @@ function hojaAccesos () {
   hojaOrdenar({
     titulo: 'Accesos rápidos',
     detalle: 'Elegí cuáles ver en el inicio y en qué orden.',
-    todos: Object.keys(ACCESOS).filter((k) => k !== 'claude' || conClaude()),
+    todos: Object.keys(ACCESOS).filter((k) => (k !== 'claude' || conClaude()) && (k !== 'plata' || conPlata())),
     nombre: (k) => ACCESOS[k].nombre,
     icono: (k) => ACCESOS[k].icono,
     elegidos: accesosElegidos(),

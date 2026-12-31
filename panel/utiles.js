@@ -299,7 +299,7 @@ function botonVerComprobante (foto, suc) {
 // --- MAS ---------------------------------------------------------------------------------------
 
 const TEMAS_MAS = [
-  ['Ventas y plata', ['metricas', 'reportes', 'caja', 'gastos', 'apagar', 'cierres', 'cierresemana', 'cierremes', 'medios']],
+  ['Ventas y plata', ['metricas', 'reportes', 'caja', 'gastos', 'apagar', 'plata', 'cierres', 'cierresemana', 'cierremes', 'medios']],
   ['Clientes y pedidos', ['clientes', 'encargos', 'tienda', 'mayorista', 'promos']],
   ['Mercadería', ['recibir', 'contar', 'stock', 'pasar', 'reponer', 'faltantes', 'proveedores', 'produccion', 'vencimientos', 'perdidas', 'fotos', 'envases', 'rubrosganancia']],
   ['Equipo', ['personal']],
@@ -315,6 +315,8 @@ const TAREAS_MAS = [
   ['Buscar una venta vieja', 'ventas', 'ticket fecha dia anterior historial'],
   ['Cobrarle a un cliente', 'clientes', 'fiado cuenta corriente deuda debe pago'],
   ['Mandar un resumen de cuenta', 'clientes', 'pdf whatsapp fiado'],
+  ['Ver a quién le transferí', 'plata', 'mercado pago transferencia salio plata movimientos aclarar', () => ir('plata', { ver: 'mp' })],
+  ['Contar el efectivo que retiré', 'plata', 'efectivo retirado saldo caja fuerte sobre contar', () => ir('plata', { ver: 'efectivo' })],
   ['Pagarle a un proveedor', 'apagar', 'boleta factura deuda vence'],
   ['Ver cuánto me debe cada sucursal de la producción', 'produccion', 'fabrica propia cuenta saldo pago'],
   ['Hacer un pedido a un proveedor', 'reponer', 'comprar reponer falta'],

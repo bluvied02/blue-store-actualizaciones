@@ -14,6 +14,7 @@ const GRUPOS_AVISOS = [
   ['gasto', 'Plata que sale', 'Gastos y retiros grandes, y devoluciones de Mercado Pago'],
   ['stock', 'Pérdidas y ajustes de stock', 'Cuando los hace un empleado'],
   ['personal', 'Empleado que no llegó', 'Según los horarios cargados'],
+  ['aclarar', 'Transferencias sin aclarar', 'Una vez por día, a las 21: las que falta decir a quién fueron'],
   ['pago', 'Pagos a proveedores', 'Dos días antes y el día que vence'],
   ['cobro', 'Pagos de clientes a confirmar', 'Cuando una empleada carga el pago de una cuenta corriente'],
   ['pedido', 'Pedidos y mercadería', 'Pedidos armados, los que no llegaron, lo que hay que reponer y lo más vendido que se terminó'],
@@ -25,7 +26,7 @@ const GRUPOS_AVISOS = [
 ]
 // Al encargado solo le llega lo del local.
 const GRUPOS_ENCARGADO = ['caja', 'personal', 'pedido', 'encargo']
-const gruposDeAvisos = () => GRUPOS_AVISOS.filter(([id]) => (esEncargado() ? GRUPOS_ENCARGADO.includes(id) : id !== 'boleta' || conClaude()))
+const gruposDeAvisos = () => GRUPOS_AVISOS.filter(([id]) => (esEncargado() ? GRUPOS_ENCARGADO.includes(id) : (id !== 'boleta' || conClaude()) && (id !== 'aclarar' || conPlata())))
 
 async function leerPreferencias (sub) {
   const { data, error } = await S.sb.from('pos_suscripciones').select('datos').eq('endpoint', sub.endpoint).maybeSingle()

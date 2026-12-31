@@ -14,9 +14,9 @@ const plural = (n, uno, varios) => n + ' ' + (n === 1 ? uno : varios)
 // es plata o un problema no se puede esconder).
 async function tareasDeHoy (resumenes) {
   const leer = (k) => leerDatos(k).catch(() => ({}))
-  const [anul, pagosCta, deudas, precios, pedidos, encargos, boletas, malClaude, sinBoleta] = await Promise.all([
+  const [anul, pagosCta, deudas, precios, pedidos, encargos, boletas, malClaude, sinBoleta, aclarar] = await Promise.all([
     leer('anulaciones'), leer('pagos_cuenta_pendientes'), leer('deudas'), leer('precios_pendientes'), leer('pedidos_compra'), leer('encargos'),
-    boletasParaRevisar().catch(() => []), noEntroDeClaude().catch(() => []), sinBoletaPorSucursal().catch(() => [])
+    boletasParaRevisar().catch(() => []), noEntroDeClaude().catch(() => []), sinBoletaPorSucursal().catch(() => []), plataSinAclarar().catch(() => null)
   ])
   const varias = S.sucursales.length > 1
   const lista = []
@@ -28,6 +28,7 @@ async function tareasDeHoy (resumenes) {
   if (malClaude.length) sumar(1, 'claude', 'mal', 'claude', malClaude.length === 1 ? 'Algo que mandó Claude no entró' : malClaude.length + ' cosas que mandó Claude no entraron', malClaude.length === 1 && malClaude[0].error ? malClaude[0].texto + ': ' + malClaude[0].error : 'Tocá para ver por qué', () => ir('mandado', { filtro: 'claude' }))
   for (const x of boletas) sumar(5, 'boletas|' + x.id, 'info', 'recibir', textoBoletas(x), subBoletas(x), () => abrirBoletas(x))
   for (const x of sinBoleta) sumar(6, 'sinboleta|' + x.id, 'info', 'recibir', x.lista.length === 1 ? 'Mercadería que espera la boleta' : x.lista.length + ' recepciones esperan la boleta', x.nombre + ' · ya están en el stock, faltan los costos', () => hojaSinBoleta(x.id, x.lista), true)
+  if (aclarar && aclarar.cuantas) sumar(5, 'aclarar', 'alerta', 'pasar', plural(aclarar.cuantas, 'transferencia sin aclarar', 'transferencias sin aclarar') + ': ' + plata(aclarar.total), 'Decí a quién le pagaste', () => ir('plata', { ver: 'aclarar' }))
 
   const hoy = hoyISO()
   for (const f of resumenes.filter((x) => S.sucursales.some((y) => y.id === x.sucursal_id))) {

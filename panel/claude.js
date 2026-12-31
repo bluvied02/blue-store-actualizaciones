@@ -65,7 +65,7 @@ function leerRuta (hash) {
   const m = /^#\/(\w+)(?:\?(.*))?$/.exec(hash || '')
   if (!m || !SECCIONES[m[1]]) return null
   const q = new URLSearchParams(m[2] || '')
-  return { seccion: m[1], suc: q.get('suc') || '', producto: q.get('producto') || '', cliente: q.get('cliente') || '', boleta: q.get('boleta') || '', venta: q.get('venta') || '', puntual: !!m[2] }
+  return { seccion: m[1], suc: q.get('suc') || '', producto: q.get('producto') || '', cliente: q.get('cliente') || '', boleta: q.get('boleta') || '', venta: q.get('venta') || '', ver: q.get('ver') || '', puntual: !!m[2] }
 }
 
 function abrirRuta (hash) {
@@ -85,7 +85,7 @@ function abrirRuta (hash) {
     return true
   }
   if (r.suc && r.suc !== S.sucursal) cambiarSucursalSinPintar(r.suc)
-  ir(r.seccion, r.seccion === 'recibir' && r.boleta ? { boleta: r.boleta } : {}, true)
+  ir(r.seccion, r.seccion === 'recibir' && r.boleta ? { boleta: r.boleta } : r.seccion === 'plata' && r.ver ? { ver: r.ver } : {}, true)
   if (S.seccion !== r.seccion) return true
   if (r.seccion === 'ventas' && r.venta) abrirDelLink('ventas', S.sucursal, async (forzar) => { for (const k of ['ventas_hoy', 'ventas_ayer']) { const v = (datosDe(await leerDatos(k, forzar)) || []).find((x) => x.id === r.venta); if (v) return v } }, (v) => hojaVenta(v, S.sucursal), 'Esa venta no está entre las de hoy y ayer. Buscala por el día.')
   if (r.seccion === 'productos' && r.producto) abrirDelLink('productos', S.sucursal, async (forzar) => (await leerCatalogo(S.sucursal, forzar)).find((p) => p.id === r.producto), (p) => hojaProducto(p), 'Ese producto no está en ' + nombreSucursal(S.sucursal) + '. Si es nuevo, esperá un minuto a que lo suba la caja.')
